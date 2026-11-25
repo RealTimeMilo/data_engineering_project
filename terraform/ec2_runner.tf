@@ -9,21 +9,6 @@
 # read the ML log groups. Nothing account-wide beyond that.
 # =============================================================================
 
-import {
-  to = aws_iam_role.ec2_ecs_runner
-  id = "${var.project_name}-${var.environment}-ec2-ecs"
-}
-
-import {
-  to = aws_iam_role_policy.ec2_ecs_runner
-  id = "${var.project_name}-${var.environment}-ec2-ecs:ecs-run-ml-tasks"
-}
-
-import {
-  to = aws_iam_instance_profile.ec2_ecs_runner
-  id = "${var.project_name}-${var.environment}-ec2-ecs"
-}
-
 resource "aws_iam_role" "ec2_ecs_runner" {
   name = "${var.project_name}-${var.environment}-ec2-ecs"
 
