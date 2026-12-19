@@ -103,6 +103,18 @@ ecs-airflow-init:
 ecs-airflow-vars:
 	bash scripts/set_airflow_vars.sh
 
+# Read-only view of ECS clusters, services and one-off tasks.
+# Extra flags: make ecs-jobs ECS_JOBS_ARGS="--cluster sde-airflow-dev-ml --stopped 30"
+ECS_JOBS_PORT ?= 8765
+ECS_JOBS_ARGS ?=
+
+ecs-jobs:
+	python3 scripts/ecs_jobs.py $(ECS_JOBS_ARGS)
+
+# Local web UI for the same ECS snapshot (auto-refreshes every 10s).
+ecs-jobs-ui:
+	python3 scripts/ecs_jobs.py --serve --port $(ECS_JOBS_PORT) $(ECS_JOBS_ARGS)
+
 ####################################################################################################################
 # EC2 Airflow (the docker-compose instance) — these targets act ONLY on the EC2 box
 
@@ -143,7 +155,7 @@ SAMPLE_FRACTION ?= 0.1
 
 # 1. (optional) create a local user-level sample to keep uploads small
 ml-sample:
-	python scripts/sample_instacart.py --fraction $(SAMPLE_FRACTION)
+	python3 scripts/sample_instacart.py --fraction $(SAMPLE_FRACTION)
 
 # 2. upload raw CSVs (or instacart_data/sample if it exists) to the ML bucket
 ml-upload-data:
@@ -166,6 +178,21 @@ ml-push: ml-build
 	docker push $$(terraform -chdir=./terraform output -raw ml_ecr_repository_url):$(ML_IMAGE_TAG)
 	docker push $$(terraform -chdir=./terraform output -raw ml_inference_ecr_repository_url):$(ML_IMAGE_TAG)
 	docker push $$(terraform -chdir=./terraform output -raw feast_image_repository_url):$(ML_IMAGE_TAG)
+
+# Port-forward the shared Ray dashboard from the Ray head task.
+# Pass arguments through, e.g. `make ray-dashboard RAY_DASHBOARD_ARGS="--open"`.
+ray-dashboard:
+	scripts/ray_dashboard.sh $(RAY_DASHBOARD_ARGS)
+
+# Show the shared Ray head/worker services and their rollout state.
+ray-cluster-status:
+	@CLUSTER=$$(terraform -chdir=./terraform output -raw ml_ecs_cluster_name); \
+	HEAD=$$(terraform -chdir=./terraform output -raw ray_head_service_name); \
+	WORKER=$$(terraform -chdir=./terraform output -raw ray_worker_service_name); \
+	aws ecs describe-services --region $(ML_AWS_REGION) --cluster "$$CLUSTER" \
+	  --services "$$HEAD" "$$WORKER" \
+	  --query 'services[].{name:serviceName,desired:desiredCount,running:runningCount,pending:pendingCount,rollout:deployments[0].rolloutState}' \
+	  --output table
 
 # One-off task: create the ml_analytics schema + writer/read-only roles.
 # Safe to re-run (idempotent); also resets role passwords from SSM.
@@ -218,6 +245,14 @@ feast-tunnel:
 feast-tunnel-stop:
 	bash scripts/feast_tunnel.sh stop
 
+# Registry-backed, read-only feature catalog served by ECS (terraform/feast.tf).
+# Run the DAG's Feast step at least once so the registry exists in S3.
+feast-dashboard-url:
+	@terraform -chdir=./terraform output -raw feast_dashboard_url
+
+feast-dashboard-open: feast-dashboard-url
+	@open "$$(terraform -chdir=./terraform output -raw feast_dashboard_url)"
+
 # Opens JupyterLab at http://localhost:8888 with the notebook in notebooks/.
 # Reaches the private RDS through the SSH tunnel and uses your ~/.aws creds.
 feast-notebook: feast-tunnel
@@ -235,3 +270,44 @@ feast-notebook: feast-tunnel
 
 ssh-ec2:
 	terraform -chdir=./terraform output -raw private_key > private_key.pem && chmod 600 private_key.pem && ssh -o StrictHostKeyChecking=no -o IdentitiesOnly=yes -i private_key.pem ubuntu@$$(terraform -chdir=./terraform output -raw ec2_public_dns) && rm private_key.pem
+
+####################################################################################################################
+# Mini Instacart GA4 demo app
+
+APP_PORT ?= 5000
+
+# Rebuild app/data/products.json from instacart_data/*.csv (optional).
+app-seed:
+	python3 app/seed_products.py
+
+# Run the storefront at http://127.0.0.1:$(APP_PORT).
+app-run:
+	cd app && PORT=$(APP_PORT) python3 app.py
+
+# Export the local event warehouse to ML-friendly CSVs.
+app-export-ml:
+	python3 app/export_ml.py
+
+####################################################################################################################
+# Read-model services (order history + user profiles)
+#
+# They read the storefront PostgreSQL database, so start the app stack first:
+#   cd app && docker compose up -d
+
+SERVICES_NETWORK ?= app_default
+
+services-build:
+	cd services && docker compose build
+
+services-up:
+	cd services && docker compose up -d --build
+
+services-down:
+	cd services && docker compose down
+
+services-logs:
+	cd services && docker compose logs -f --tail=100
+
+# Integration tests create a throwaway `instacart_services_test` database.
+services-test:
+	cd services && PYTHONPATH=. ../app/.venv/bin/python -m pytest -q

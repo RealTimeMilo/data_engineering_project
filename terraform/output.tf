@@ -62,30 +62,33 @@ output "public_key" {
 # ---------------------------------------------------------------------------
 # ECS Airflow (second instance)
 # ---------------------------------------------------------------------------
-output "ecs_airflow_ecr_repository_url" {
-  description = "ECR repository URL for the ECS Airflow image"
-  value       = aws_ecr_repository.ecs_airflow.repository_url
-}
-
-output "ecs_airflow_cluster_name" {
-  description = "ECS cluster running the second Airflow"
-  value       = aws_ecs_cluster.ecs_airflow.name
-}
-
-output "ecs_airflow_worker_task_definition_family" {
-  description = "Task definition family used by the AwsEcsExecutor"
-  value       = aws_ecs_task_definition.ecs_airflow_worker.family
-}
-
-output "ecs_airflow_init_task_definition_family" {
-  description = "Task definition family for the one-off DB migration/admin task"
-  value       = aws_ecs_task_definition.ecs_airflow_init.family
-}
-
-output "ecs_airflow_security_group_id" {
-  description = "Security group attached to the ECS Airflow tasks"
-  value       = aws_security_group.ecs_airflow_tasks.id
-}
+# The ECS Airflow stack in ecs_airflow.tf is currently commented out. Keep the
+# URL/subnet outputs (they only depend on shared resources), but do not
+# reference resources that are not declared.
+# output "ecs_airflow_ecr_repository_url" {
+#   description = "ECR repository URL for the ECS Airflow image"
+#   value       = aws_ecr_repository.ecs_airflow.repository_url
+# }
+#
+# output "ecs_airflow_cluster_name" {
+#   description = "ECS cluster running the second Airflow"
+#   value       = aws_ecs_cluster.ecs_airflow.name
+# }
+#
+# output "ecs_airflow_worker_task_definition_family" {
+#   description = "Task definition family used by the AwsEcsExecutor"
+#   value       = aws_ecs_task_definition.ecs_airflow_worker.family
+# }
+#
+# output "ecs_airflow_init_task_definition_family" {
+#   description = "Task definition family for the one-off DB migration/admin task"
+#   value       = aws_ecs_task_definition.ecs_airflow_init.family
+# }
+#
+# output "ecs_airflow_security_group_id" {
+#   description = "Security group attached to the ECS Airflow tasks"
+#   value       = aws_security_group.ecs_airflow_tasks.id
+# }
 
 output "ecs_airflow_subnets" {
   description = "Subnets used by the ECS Airflow tasks (default VPC)"
@@ -153,6 +156,29 @@ output "ml_inference_url" {
 }
 
 # ---------------------------------------------------------------------------
+# Shared Ray cluster
+# ---------------------------------------------------------------------------
+output "ray_head_address" {
+  description = "Cloud Map address of the shared Ray head (GCS endpoint)"
+  value       = local.ray_head_address
+}
+
+output "ray_dashboard_url" {
+  description = "Ray dashboard, reached through scripts/ray_dashboard.sh"
+  value       = "http://localhost:8265"
+}
+
+output "ray_head_service_name" {
+  description = "ECS service that hosts the Ray head and dashboard"
+  value       = aws_ecs_service.ray_head.name
+}
+
+output "ray_worker_service_name" {
+  description = "ECS service that runs the Ray worker nodes"
+  value       = aws_ecs_service.ray_worker.name
+}
+
+# ---------------------------------------------------------------------------
 # Feast feature store
 # ---------------------------------------------------------------------------
 output "feast_db_endpoint" {
@@ -178,6 +204,16 @@ output "feast_task_definition_family" {
 output "feast_offline_path" {
   description = "S3 parquet path used as the Feast offline store"
   value       = local.feast_offline_path
+}
+
+output "feast_dashboard_url" {
+  description = "Feast feature catalog dashboard (registry-backed, read-only)"
+  value       = "http://${aws_lb.airflow.dns_name}:${var.feast_dashboard_port}"
+}
+
+output "feast_registry_s3_uri" {
+  description = "S3 object the materialize task publishes the Feast registry to"
+  value       = "s3://${aws_s3_bucket.ml.bucket}/feast/registry.db"
 }
 
 # ---------------------------------------------------------------------------
@@ -271,4 +307,21 @@ output "analytics_connection_url" {
 output "analytics_bootstrap_task_definition_family" {
   description = "Task definition that creates the analytics schema + roles"
   value       = aws_ecs_task_definition.analytics_bootstrap.family
+}
+
+output "snowflake_enabled" {
+  description = "Whether the ML tasks load the Snowflake consumption tables"
+  value       = local.snowflake_enabled
+  # Derived from the sensitive key variable, so the output inherits it.
+  sensitive = true
+}
+
+output "snowflake_features_table" {
+  description = "Fully qualified Snowflake features table (empty when no database is set)"
+  value       = var.snowflake_database != "" ? "${var.snowflake_database}.${var.snowflake_schema}.${var.snowflake_features_table}" : ""
+}
+
+output "snowflake_predictions_table" {
+  description = "Fully qualified Snowflake predictions table (empty when no database is set)"
+  value       = var.snowflake_database != "" ? "${var.snowflake_database}.${var.snowflake_schema}.${var.snowflake_predictions_table}" : ""
 }

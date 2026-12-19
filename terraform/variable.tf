@@ -340,6 +340,37 @@ variable "ml_worker_memory" {
   default     = "4096"
 }
 
+# --- Shared Ray cluster (terraform/ray_cluster.tf) -------------------------
+variable "ray_head_cpu" {
+  description = "CPU units for the Ray head task (2048 = 2 vCPU)"
+  type        = string
+  default     = "2048"
+}
+
+variable "ray_head_memory" {
+  description = "Memory (MiB) for the Ray head task"
+  type        = string
+  default     = "8192"
+}
+
+variable "ray_worker_cpu" {
+  description = "CPU units for each Ray worker task (2048 = 2 vCPU)"
+  type        = string
+  default     = "2048"
+}
+
+variable "ray_worker_memory" {
+  description = "Memory (MiB) for each Ray worker task"
+  type        = string
+  default     = "8192"
+}
+
+variable "ray_worker_desired_count" {
+  description = "Number of long-lived Ray worker tasks"
+  type        = number
+  default     = 1
+}
+
 variable "ml_inference_cpu" {
   description = "CPU units for the inference service task"
   type        = string
@@ -350,6 +381,48 @@ variable "ml_inference_memory" {
   description = "Memory (MiB) for the inference service task"
   type        = string
   default     = "2048"
+}
+
+variable "ml_default_model_version" {
+  description = "Default model version served by the inference proxy and worker"
+  type        = string
+  default     = "latest"
+}
+
+variable "ml_default_experiment" {
+  description = "Optional default experiment name from ml_experiments (empty disables)"
+  type        = string
+  default     = ""
+}
+
+variable "ml_experiments" {
+  description = "JSON experiment config for the inference proxy (name -> variants)"
+  type        = string
+  default     = "{}"
+}
+
+variable "feast_dashboard_port" {
+  description = "ALB listener port for the Feast feature catalog dashboard"
+  type        = number
+  default     = 8083
+}
+
+variable "feast_dashboard_desired_count" {
+  description = "Desired task count for the Feast feature catalog dashboard"
+  type        = number
+  default     = 1
+}
+
+variable "feast_dashboard_cpu" {
+  description = "CPU units for the Feast dashboard task"
+  type        = string
+  default     = "512"
+}
+
+variable "feast_dashboard_memory" {
+  description = "Memory (MiB) for the Feast dashboard task"
+  type        = string
+  default     = "1024"
 }
 
 variable "ml_inference_desired_count" {

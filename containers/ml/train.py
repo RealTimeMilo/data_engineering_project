@@ -23,6 +23,7 @@ from config import (
     LEARNING_RATE,
     MODELS_PREFIX,
     NUM_ITERATIONS,
+    RAY_ADDRESS,
     RAY_OBJECT_STORE_BYTES,
     RUN_ID,
     S3_BUCKET,
@@ -35,12 +36,22 @@ logger = configure_logging("train")
 
 
 def main() -> None:
-    ray.init(
-        ignore_reinit_error=True,
-        object_store_memory=RAY_OBJECT_STORE_BYTES,
-        logging_level="WARNING",
-        include_dashboard=False,
-    )
+    if RAY_ADDRESS:
+        # ray_driver.sh already joined this task to the shared cluster as a
+        # driver-only node ("auto" = the local raylet).
+        ray.init(
+            address=RAY_ADDRESS,
+            ignore_reinit_error=True,
+            logging_level="WARNING",
+        )
+    else:
+        # Local development fallback: a single-node cluster in this process.
+        ray.init(
+            ignore_reinit_error=True,
+            object_store_memory=RAY_OBJECT_STORE_BYTES,
+            logging_level="WARNING",
+            include_dashboard=False,
+        )
 
     features_uri = s3_uri(os.getenv("ML_FEATURES_PREFIX", "features/instacart"))
     keep = FEATURE_COLUMNS + [LABEL_COLUMN]

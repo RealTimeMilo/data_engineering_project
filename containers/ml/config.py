@@ -47,6 +47,10 @@ RAY_NUM_WORKERS = int(os.getenv("ML_RAY_NUM_WORKERS", "0"))  # 0 => auto
 RAY_OBJECT_STORE_BYTES = int(
     os.getenv("ML_RAY_OBJECT_STORE_BYTES", "300000000")
 )
+# Ray cluster address for `ray.init`. In ECS the task joins the shared cluster
+# via ray_driver.sh first, so this is "auto" (the local raylet). Empty => start
+# a local single-node Ray for development.
+RAY_ADDRESS = os.getenv("RAY_ADDRESS", "")
 
 # --- Serving ---------------------------------------------------------------
 ECS_CLUSTER = os.getenv("ML_ECS_CLUSTER", "")

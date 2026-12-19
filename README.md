@@ -262,7 +262,7 @@ The pipeline (`containers/ml/`):
 |------|--------|--------------|
 | ingest | `ingest.py` | Reads raw CSVs from S3, samples a user fraction, writes parquet |
 | preprocess | `preprocess.py` | Ray Data group-bys over the prior interactions → user/product features, labels from `order_products__train`, user-based split |
-| train | `train.py` | Ray Train + LightGBM binary classifier (`ray.train.lightgbm`) |
+| train | `train.py` / `mltrain` | LightGBM binary classifier by default; set `ML_TRAIN_SPEC` to train from YAML (`jobs/instacart_reorder_lightgbm.yaml`, `_xgboost.yaml`, or `_sklearn.yaml`) |
 | evaluate | `evaluate.py` | ROC-AUC / PR-AUC / accuracy / log-loss on the held-out test split |
 | deploy | `deploy.py` | Promotes the run to `models/instacart/latest/` and force-redeploys the inference service |
 
@@ -318,11 +318,91 @@ Notes:
   `make ecs-airflow-vars` creates the variable values from the Terraform
   outputs; without them the DAG fails with
   `InvalidParameterException: subnets can not be empty`.
-- Ray runs as a single-node cluster sized to the task's vCPUs. Object store
+- Ray runs as a shared cluster: a long-lived head service plus worker
+  service(s), with pipeline tasks joining as driver-only nodes. Object store
   memory is capped (`ML_RAY_OBJECT_STORE_BYTES`) because Fargate's `/dev/shm`
   is small; the pipeline keeps intermediate tables small via sampling.
-- The inference service loads `models/instacart/latest/model.txt` from S3 at
-  startup, so `deploy` only has to copy the artifact and force a new deployment.
+- The inference service is split into a public **proxy** and an internal
+  **worker**. The proxy selects a model version (optionally from an experiment)
+  and forwards to the worker, which loads `models/instacart/<version>/manifest.json`
+  and dispatches to the LightGBM / XGBoost / scikit-learn adapter. A legacy
+  `model.txt` fallback is preserved; `deploy` only has to copy the run artifacts
+  and force a new deployment. See `containers/ml/serve/README.md`.
+- YAML-driven training is opt-in: set the `ML_TRAIN_SPEC` Airflow Variable to a
+  spec baked into the training image (for example
+  `jobs/instacart_reorder_xgboost.yaml`). See `containers/ml/mltrain/README.md`.
+
+#### Shared Ray cluster and dashboard
+
+The ML tasks do not start their own Ray clusters. Terraform
+(`terraform/ray_cluster.tf`) runs one long-lived Ray head and one or more Ray
+workers as ECS services on the `sde-airflow-dev-ml` cluster:
+
+| Service | Role |
+|---------|------|
+| `sde-airflow-dev-ml-ray-head` | Ray head/GCS + dashboard on `0.0.0.0:8265`; registered in Cloud Map as `ray-head.sde-airflow-dev-ml.internal` |
+| `sde-airflow-dev-ml-ray-worker` | Worker nodes that join the head over the VPC (`RAY_HEAD_ADDRESS=ray-head.sde-airflow-dev-ml.internal:6379`) |
+
+`preprocess` and `train` run `ray_driver.sh`, which joins the shared cluster as
+a driver-only node (`--num-cpus=0`) and then runs the step. Their Ray Data and
+training work is scheduled on the head and workers, and the driver shows up in
+the same dashboard. The Ray Serve container keeps a local Ray runtime with the
+dashboard disabled because it serves the inference API rather than batch jobs.
+
+The dashboard is not exposed through the ALB. The Ray security group only
+allows `:8265` from the EC2 bastion, and `scripts/ray_dashboard.sh` opens an
+SSH tunnel:
+
+```shell
+make ray-cluster-status                   # head/worker service state
+scripts/ray_dashboard.sh                  # start the tunnel
+scripts/ray_dashboard.sh --open           # start + open the browser
+scripts/ray_dashboard.sh status
+scripts/ray_dashboard.sh stop
+```
+
+The dashboard is served at <http://localhost:8265>. It is tied to the current
+head task, so re-run the script after the head service is redeployed. Rebuild
+and push the ML image (`make ml-push`) after changing the Ray node/driver
+scripts. Use `RAY_DASHBOARD_LOCAL_PORT` to pick a different local port and
+`--task <task-id>` to target a specific head task.
+
+#### Parallel DAGs: monitoring and batch scoring
+
+Two additional DAGs run independently of `instacart_ml_pipeline`, so they can
+execute while a training run is in flight:
+
+| DAG | Task(s) | What it does |
+|-----|---------|--------------|
+| `instacart_data_monitoring` | `validate_features` + `monitor_model` (parallel) | Checks feature nulls/label balance and train→test PSI drift; compares the latest successful training run with the previous one, flags stale models and low ROC-AUC. |
+| `instacart_batch_scoring` | `score_latest_model` | Scores a feature split with `models/instacart/latest/` and writes predictions to `ml_analytics.model_predictions` under stage `batch_score`. |
+
+Both DAGs are manual by default (`schedule=None`), matching the training DAG.
+Set the Airflow Variables `ML_DQ_SCHEDULE` or `ML_BATCH_SCORE_SCHEDULE` to a
+cron expression to schedule them. They use the same `ML_ECS_CLUSTER`,
+`ML_SUBNET_IDS`, `ML_SECURITY_GROUP`, and task-definition variables as the
+training DAG; the task definitions are created by `terraform/ml_pipeline.tf`:
+
+```text
+sde-airflow-dev-ml-data_quality
+sde-airflow-dev-ml-model_monitor
+sde-airflow-dev-ml-batch_score
+```
+
+Reports are written to S3:
+
+```text
+s3://<ml-bucket>/features/instacart/quality/<run_id>.json
+s3://<ml-bucket>/models/instacart/monitoring/<run_id>.json
+s3://<ml-bucket>/models/instacart/batch_scoring/<run_id>.json
+```
+
+Trigger them from the Airflow UI, or with the CLI:
+
+```shell
+airflow dags trigger instacart_data_monitoring
+airflow dags trigger instacart_batch_scoring --conf '{"split": "test", "limit": 5000}'
+```
 
 ### Feature store (RDS + Feast)
 
@@ -468,6 +548,51 @@ The instance is public only to Mode's eight Direct Connect IPs; `mode_readonly`
 cannot write and enforces read-only transactions. See
 [docs/mode-analytics.md](docs/mode-analytics.md) for the Mode setup and example
 queries.
+
+### Snowflake feature and prediction tables
+
+Snowflake is an optional **second sink**; the pipeline still writes parquet to
+S3 and rows to `ml_analytics`. When configured, two tables are loaded
+(created on first write, idempotent per `ML_RUN_ID`):
+
+| Table | Written by | Columns |
+| --- | --- | --- |
+| `INSTACART_FEATURES` | `preprocess.py` | `RUN_ID`, `USER_ID`, `PRODUCT_ID`, `EVENT_TIMESTAMP`, `LOADED_AT`, the 15 feature columns, `LABEL` |
+| `INSTACART_PREDICTIONS` | `batch_score.py` | `RUN_ID`, `USER_ID`, `PRODUCT_ID`, `LABEL`, `REORDER_PROBABILITY`, `SCORED_AT` |
+
+Enable it with Terraform variables (in `terraform.tfvars` or `TF_VAR_*`):
+
+```hcl
+snowflake_account     = "myorg-myaccount"
+snowflake_user        = "ML_PIPELINE"
+snowflake_role        = "ML_PIPELINE_ROLE"
+snowflake_warehouse   = "ML_WH"
+snowflake_database    = "ANALYTICS"
+snowflake_schema      = "ML"
+# Path to the PEM-encoded key-pair private key; the public key is assigned to
+# the user:  ALTER USER ML_PIPELINE SET RSA_PUBLIC_KEY='<public key>';
+snowflake_private_key_path = "/Users/milo/.snowflake/ml_pipeline_key.p8"
+```
+
+Leaving `snowflake_account`, `snowflake_user`, `snowflake_database`, or the
+private key empty keeps the sink disabled. `.tfvars` files cannot call
+functions, so set `snowflake_private_key_path = "/path/to/key.p8"` (Terraform
+reads it with `file()`), or inject the PEM contents as
+`TF_VAR_snowflake_private_key`. The key is stored as an SSM `SecureString`
+(`/sde-airflow/dev/snowflake/private-key`) and injected into the task as
+`SNOWFLAKE_PRIVATE_KEY`; the execution role is granted
+`ssm:GetParameters` on that parameter only.
+
+Verify credentials from any ML task definition:
+
+```shell
+aws ecs run-task ... --overrides '{"containerOverrides":[{
+  "name":"ml-task","command":["python","check_connections.py"]}]}'
+```
+
+The write is best-effort: Snowflake errors log a warning and never fail the
+pipeline unless `SNOWFLAKE_REQUIRED=true`. Rebuild and push the training image
+(`make ml-push`) after changing `snowflake_sync.py` or the requirements.
 
 ### Tear down infra
 

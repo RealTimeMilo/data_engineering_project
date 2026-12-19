@@ -2,8 +2,8 @@
 `feast apply` + `feast materialize` for the Instacart feature store.
 
 Run as an ECS task after preprocess.py has written the offline parquet:
-registers the entities/feature view and loads features into the Postgres
-online store.
+registers the entities/feature view, publishes the registry to S3 for the
+read-only dashboard, and loads features into the Postgres online store.
 
 NOTE: Feast's Dask file offline store resolves the source path relative to the
 repo directory, so `s3://...` paths are not read as remote URIs. We therefore
@@ -16,6 +16,28 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+
+def _publish_registry() -> None:
+    """Upload the local registry so the dashboard can read it.
+
+    The materialize task is ephemeral, so the registry would otherwise vanish
+    with the container. The dashboard downloads this object on a refresh
+    interval and reads it with the Feast SDK.
+    """
+    bucket = os.environ.get("ML_S3_BUCKET", "").strip()
+    registry = os.environ.get("FEAST_REGISTRY", "/tmp/feast/registry.db")
+    if not bucket or not os.path.isfile(registry):
+        print(f"Skipping registry publish (bucket={bucket!r}, registry={registry!r})")
+        return
+
+    import boto3
+
+    key = os.environ.get("FEAST_REGISTRY_S3_KEY", "feast/registry.db")
+    boto3.client("s3", region_name=os.getenv("AWS_REGION", "us-east-2")).upload_file(
+        registry, bucket, key
+    )
+    print(f"Published registry {registry} -> s3://{bucket}/{key}")
 
 
 def _localize_offline_path() -> None:
@@ -52,6 +74,7 @@ def main() -> None:
     store.apply(
         [features.user, features.product, features.user_product_reorder_features]
     )
+    _publish_registry()
 
     start = datetime(2000, 1, 1, tzinfo=timezone.utc)
     end = datetime.now(timezone.utc) + timedelta(days=1)

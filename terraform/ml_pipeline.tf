@@ -48,6 +48,10 @@ locals {
     { name = "ML_FEATURES_PREFIX", value = local.ml_features_prefix },
     { name = "ML_MODELS_PREFIX", value = local.ml_models_prefix },
     { name = "ML_SAMPLE_FRACTION", value = var.ml_sample_fraction },
+    # Join the shared Ray cluster (terraform/ray_cluster.tf) as a driver node.
+    # ray_driver.sh starts the local raylet, so ray.init uses "auto".
+    { name = "RAY_ADDRESS", value = "auto" },
+    { name = "RAY_HEAD_ADDRESS", value = local.ray_head_address },
     { name = "ML_RUN_ID", value = "manual" },
     { name = "ML_ECS_CLUSTER", value = aws_ecs_cluster.ml.name },
     { name = "ML_ECS_SERVICE", value = aws_ecs_service.ml_inference.name },
@@ -61,16 +65,30 @@ locals {
     { name = "ANALYTICS_DB_NAME", value = var.analytics_db_name },
     { name = "ANALYTICS_DB_USER", value = var.analytics_writer_username },
     { name = "ANALYTICS_DB_SSLMODE", value = "require" },
+    # Snowflake consumption sink (optional). Empty account => the tasks no-op.
+    # The key-pair private key is injected via `secrets` below.
+    { name = "SNOWFLAKE_ACCOUNT", value = var.snowflake_account },
+    { name = "SNOWFLAKE_USER", value = var.snowflake_user },
+    { name = "SNOWFLAKE_ROLE", value = var.snowflake_role },
+    { name = "SNOWFLAKE_WAREHOUSE", value = var.snowflake_warehouse },
+    { name = "SNOWFLAKE_DATABASE", value = var.snowflake_database },
+    { name = "SNOWFLAKE_SCHEMA", value = var.snowflake_schema },
+    { name = "SNOWFLAKE_FEATURES_TABLE", value = var.snowflake_features_table },
+    { name = "SNOWFLAKE_PREDICTIONS_TABLE", value = var.snowflake_predictions_table },
   ]
 
   ml_task_definitions = {
     # ingest reads the full prior CSV when the data was not pre-sampled, so it
     # gets the larger training-sized task.
     ingest     = { command = ["python", "ingest.py"], cpu = var.ml_train_cpu, memory = var.ml_train_memory }
-    preprocess = { command = ["python", "preprocess.py"], cpu = var.ml_train_cpu, memory = var.ml_train_memory }
-    train      = { command = ["python", "train.py"], cpu = var.ml_train_cpu, memory = var.ml_train_memory }
+    preprocess = { command = ["sh", "ray_driver.sh", "python", "preprocess.py"], cpu = var.ml_train_cpu, memory = var.ml_train_memory }
+    train      = { command = ["sh", "ray_driver.sh", "python", "train.py"], cpu = var.ml_train_cpu, memory = var.ml_train_memory }
     evaluate   = { command = ["python", "evaluate.py"], cpu = var.ml_worker_cpu, memory = var.ml_worker_memory }
     deploy     = { command = ["python", "deploy.py"], cpu = var.ml_worker_cpu, memory = var.ml_worker_memory }
+    # Independent DAGs that run alongside training (monitoring + batch scoring).
+    data_quality  = { command = ["python", "data_quality.py"], cpu = var.ml_worker_cpu, memory = var.ml_worker_memory }
+    model_monitor = { command = ["python", "model_monitor.py"], cpu = var.ml_worker_cpu, memory = var.ml_worker_memory }
+    batch_score   = { command = ["python", "batch_score.py"], cpu = var.ml_worker_cpu, memory = var.ml_worker_memory }
   }
 
   ml_tags = {
@@ -200,8 +218,9 @@ resource "aws_ecs_cluster" "ml" {
   name = local.ml_name
 
   setting {
-    name  = "containerInsights"
-    value = "enabled"
+    name = "containerInsights"
+    # "enhanced" keeps task/container-level metrics for the ML pipeline.
+    value = "enhanced"
   }
 
   tags = local.ml_tags
@@ -222,7 +241,10 @@ resource "aws_ecs_cluster_capacity_providers" "ml" {
 # Logging
 # ---------------------------------------------------------------------------
 resource "aws_cloudwatch_log_group" "ml" {
-  for_each = toset(["ingest", "preprocess", "train", "evaluate", "deploy", "inference"])
+  for_each = toset([
+    "ingest", "preprocess", "train", "evaluate", "deploy", "inference",
+    "inference-worker", "data_quality", "model_monitor", "batch_score",
+  ])
 
   name              = "/${var.project_name}/${var.environment}/ecs-airflow/ml/${each.value}"
   retention_in_days = var.log_retention_days
@@ -316,6 +338,14 @@ resource "aws_security_group" "ml_tasks" {
     security_groups = [aws_security_group.alb.id]
   }
 
+  ingress {
+    description     = "Ray nodes connecting back to pipeline drivers"
+    from_port       = 0
+    to_port         = 0
+    protocol        = "-1"
+    security_groups = [aws_security_group.ray_cluster.id]
+  }
+
   egress {
     from_port   = 0
     to_port     = 0
@@ -353,10 +383,15 @@ resource "aws_ecs_task_definition" "ml" {
           { name = "ML_RAY_OBJECT_STORE_BYTES", value = "300000000" },
         ],
       )
-      secrets = [
-        { name = "MLFLOW_TRACKING_TOKEN", valueFrom = aws_ssm_parameter.mlflow_tracking_token.arn },
-        { name = "ANALYTICS_DB_PASSWORD", valueFrom = aws_ssm_parameter.analytics_writer_password.arn },
-      ]
+      secrets = concat(
+        [
+          { name = "MLFLOW_TRACKING_TOKEN", valueFrom = aws_ssm_parameter.mlflow_tracking_token.arn },
+          { name = "ANALYTICS_DB_PASSWORD", valueFrom = aws_ssm_parameter.analytics_writer_password.arn },
+        ],
+        local.snowflake_enabled ? [
+          { name = "SNOWFLAKE_PRIVATE_KEY", valueFrom = aws_ssm_parameter.snowflake_private_key[0].arn },
+        ] : [],
+      )
       logConfiguration = {
         logDriver = "awslogs"
         options = {
@@ -382,29 +417,25 @@ resource "aws_ecs_task_definition" "ml_inference" {
 
   container_definitions = jsonencode([
     {
+      # Public proxy: the ALB target group still points at this container/port.
       name      = "ml-inference"
       image     = local.ml_serve_image
       essential = true
+      command   = ["uvicorn", "proxy:app", "--host", "0.0.0.0", "--port", "8000"]
       portMappings = [{
         containerPort = 8000
         protocol      = "tcp"
       }]
       environment = [
-        { name = "AWS_REGION", value = var.aws_region },
-        { name = "ML_S3_BUCKET", value = aws_s3_bucket.ml.bucket },
-        { name = "ML_MODELS_PREFIX", value = local.ml_models_prefix },
-        { name = "ML_FEATURE_COLUMNS", value = local.ml_feature_columns },
-        # Feast online store (Postgres) for /predict_online.
-        { name = "FEAST_DB_HOST", value = aws_db_instance.feast.address },
-        { name = "FEAST_DB_PORT", value = "5432" },
-        { name = "FEAST_DB_NAME", value = var.feast_db_name },
-        { name = "FEAST_DB_USER", value = var.feast_db_username },
-        { name = "FEAST_REGISTRY", value = "/tmp/feast/registry.db" },
-        { name = "FEAST_OFFLINE_PATH", value = local.feast_offline_path },
+        { name = "ML_WORKER_URL", value = "http://127.0.0.1:8001" },
+        { name = "ML_DEFAULT_MODEL_VERSION", value = var.ml_default_model_version },
+        { name = "ML_DEFAULT_EXPERIMENT", value = var.ml_default_experiment },
+        { name = "ML_EXPERIMENTS", value = var.ml_experiments },
       ]
-      secrets = [
-        { name = "FEAST_DB_PASSWORD", valueFrom = aws_ssm_parameter.feast_db_password.arn },
-      ]
+      dependsOn = [{
+        containerName = "ml-worker"
+        condition     = "START"
+      }]
       healthCheck = {
         command     = ["CMD-SHELL", "curl -f http://localhost:8000/health || exit 1"]
         interval    = 30
@@ -418,6 +449,49 @@ resource "aws_ecs_task_definition" "ml_inference" {
           "awslogs-group"         = aws_cloudwatch_log_group.ml["inference"].name
           "awslogs-region"        = var.aws_region
           "awslogs-stream-prefix" = "ecs/inference"
+        }
+      }
+    },
+    {
+      # Internal worker: owns model loading, Feast retrieval, and inference.
+      name      = "ml-worker"
+      image     = local.ml_serve_image
+      essential = true
+      command   = ["uvicorn", "worker:app", "--host", "0.0.0.0", "--port", "8001"]
+      portMappings = [{
+        containerPort = 8001
+        protocol      = "tcp"
+      }]
+      environment = [
+        { name = "AWS_REGION", value = var.aws_region },
+        { name = "ML_S3_BUCKET", value = aws_s3_bucket.ml.bucket },
+        { name = "ML_MODELS_PREFIX", value = local.ml_models_prefix },
+        { name = "ML_FEATURE_COLUMNS", value = local.ml_feature_columns },
+        { name = "ML_MODEL_VERSION", value = var.ml_default_model_version },
+        # Feast online store (Postgres) for /predict_online.
+        { name = "FEAST_DB_HOST", value = aws_db_instance.feast.address },
+        { name = "FEAST_DB_PORT", value = "5432" },
+        { name = "FEAST_DB_NAME", value = var.feast_db_name },
+        { name = "FEAST_DB_USER", value = var.feast_db_username },
+        { name = "FEAST_REGISTRY", value = "/tmp/feast/registry.db" },
+        { name = "FEAST_OFFLINE_PATH", value = local.feast_offline_path },
+      ]
+      secrets = [
+        { name = "FEAST_DB_PASSWORD", valueFrom = aws_ssm_parameter.feast_db_password.arn },
+      ]
+      healthCheck = {
+        command     = ["CMD-SHELL", "curl -f http://localhost:8001/health || exit 1"]
+        interval    = 30
+        timeout     = 5
+        retries     = 5
+        startPeriod = 60
+      }
+      logConfiguration = {
+        logDriver = "awslogs"
+        options = {
+          "awslogs-group"         = aws_cloudwatch_log_group.ml["inference-worker"].name
+          "awslogs-region"        = var.aws_region
+          "awslogs-stream-prefix" = "ecs/inference-worker"
         }
       }
     }

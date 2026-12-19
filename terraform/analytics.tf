@@ -106,13 +106,12 @@ resource "aws_security_group" "analytics_rds" {
   }
 
   ingress {
-    description = "PostgreSQL from ECS ML + Airflow tasks and the EC2 bastion"
+    description = "PostgreSQL from ECS ML tasks and the EC2 bastion"
     from_port   = 5432
     to_port     = 5432
     protocol    = "tcp"
     security_groups = [
       aws_security_group.ml_tasks.id,
-      aws_security_group.ecs_airflow_tasks.id,
       aws_security_group.sde_security_group.id,
     ]
   }

@@ -16,6 +16,9 @@ Required Airflow Variables (sensible defaults are baked in):
     ML_CONTAINER_NAME       container name inside the task definition
     ML_SUBNET_IDS           comma-separated subnet IDs
     ML_SECURITY_GROUP       security group ID
+    ML_TRAIN_SPEC           optional mltrain YAML spec (e.g.
+                            jobs/instacart_reorder_lightgbm.yaml). Empty keeps
+                            the legacy train.py path.
 """
 
 from datetime import datetime, timedelta
@@ -33,6 +36,8 @@ SUBNETS = Variable.get("ML_SUBNET_IDS", default_var="").split(",")
 SECURITY_GROUP = Variable.get("ML_SECURITY_GROUP", default_var="")
 AWS_REGION = Variable.get("ML_AWS_REGION", default_var="us-east-2")
 MLFLOW_EXPERIMENT = Variable.get("MLFLOW_EXPERIMENT_NAME", default_var="")
+# Optional YAML-driven training path; empty keeps the existing train.py.
+TRAIN_SPEC = Variable.get("ML_TRAIN_SPEC", default_var="")
 
 TASK_DEFS = {
     "ingest": Variable.get("ML_TASK_DEF_INGEST", default_var="sde-airflow-dev-ml-ingest"),
@@ -64,7 +69,21 @@ default_args = {
 }
 
 
-def ml_task(task_id: str, step: str, command: str, extra_env: list[dict]) -> EcsRunTaskOperator:
+# Fargate task CPU/memory is registered on the task definition, but RunTask
+# accepts per-run overrides (strings: CPU units where 1024 = 1 vCPU, MiB).
+# Keep the preprocess/train driver sizing explicit in the DAG.
+PREPROCESS_TRAIN_CPU = "4096"  # 4 vCPU
+PREPROCESS_TRAIN_MEMORY = "16384"  # 16 GiB
+
+
+def ml_task(
+    task_id: str,
+    step: str,
+    command: list[str],
+    extra_env: list[dict],
+    cpu: str | None = None,
+    memory: str | None = None,
+) -> EcsRunTaskOperator:
     """Launch one pipeline step as an ECS task with Airflow-templated overrides."""
     container = CONTAINERS.get(step, CONTAINER_NAME)
 
@@ -87,6 +106,20 @@ def ml_task(task_id: str, step: str, command: str, extra_env: list[dict]) -> Ecs
             {"name": "MLFLOW_EXPERIMENT_NAME", "value": MLFLOW_EXPERIMENT}
         )
 
+    overrides = {
+        "containerOverrides": [
+            {
+                "name": container,
+                "command": command,
+                "environment": environment,
+            }
+        ]
+    }
+    if cpu is not None:
+        overrides["cpu"] = str(cpu)
+    if memory is not None:
+        overrides["memory"] = str(memory)
+
     return EcsRunTaskOperator(
         task_id=task_id,
         aws_conn_id=AWS_CONN_ID,
@@ -102,15 +135,7 @@ def ml_task(task_id: str, step: str, command: str, extra_env: list[dict]) -> Ecs
         # the ECS task succeeded.
         container_name=container,
         awslogs_stream_prefix=f"ecs/{step}/{container}",
-        overrides={
-            "containerOverrides": [
-                {
-                    "name": container,
-                    "command": command,
-                    "environment": environment,
-                }
-            ]
-        },
+        overrides=overrides,
         network_configuration=NETWORK_CONFIGURATION,
         awslogs_group=f"/sde-airflow/dev/ecs-airflow/ml/{step}",
         awslogs_region=AWS_REGION,
@@ -139,14 +164,33 @@ with DAG(
         [{"name": "ML_SAMPLE_FRACTION", "value": "{{ params.sample_fraction }}"}],
     )
 
-    t_preprocess = ml_task("preprocess", "preprocess", ["python", "preprocess.py"], [])
+    t_preprocess = ml_task(
+        "preprocess",
+        "preprocess",
+        ["sh", "ray_driver.sh", "python", "preprocess.py"],
+        [],
+        cpu=PREPROCESS_TRAIN_CPU,
+        memory=PREPROCESS_TRAIN_MEMORY,
+    )
     t_feast = ml_task(
         "feast_materialize",
         "feast",
         ["python", "feature_repo/apply_materialize.py"],
         [],
     )
-    t_train = ml_task("train", "train", ["python", "train.py"], [])
+    train_command = (
+        ["sh", "ray_driver.sh", "python", "-m", "mltrain", "train", "--spec", TRAIN_SPEC]
+        if TRAIN_SPEC
+        else ["sh", "ray_driver.sh", "python", "train.py"]
+    )
+    t_train = ml_task(
+        "train",
+        "train",
+        train_command,
+        [],
+        cpu=PREPROCESS_TRAIN_CPU,
+        memory=PREPROCESS_TRAIN_MEMORY,
+    )
     t_evaluate = ml_task("evaluate", "evaluate", ["python", "evaluate.py"], [])
     t_deploy = ml_task("deploy", "deploy", ["python", "deploy.py"], [])
 

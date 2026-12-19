@@ -94,3 +94,75 @@ instacart_data/
 
 # Local environment file with secrets — never commit it. Copy .env.example instead.
 .env
+.env.example
+docs/report/
+
+# =============================================================================
+# Repo-wide generated / local / sensitive files
+# =============================================================================
+
+# OS / editor noise
+**/.DS_Store
+.DS_Store
+*.swp
+*.swo
+*~
+
+# Python caches, virtualenvs, and packaging output
+**/__pycache__/
+*.py[cod]
+**/.pytest_cache/
+**/.ruff_cache/
+**/.mypy_cache/
+**/.ipynb_checkpoints/
+**/.venv/
+**/venv/
+**/*.egg-info/
+.coverage
+.coverage.*
+htmlcov/
+build/
+dist/
+
+# Node / Next.js build output
+**/node_modules/
+**/.next/
+**/out/
+**/*.tsbuildinfo
+**/next-env.d.ts
+
+# Logs, temp files, and local databases
+logs/
+temp/
+*.log
+*.tmp
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# Secrets, keys, and local credentials
+.ssh/
+*.p8
+*.key
+*.pem
+ml_pipeline_key.*
+*.tfvars
+*.tfvars.json
+
+# Terraform local state and plans
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+crash.*.log
+
+# Airflow / pipeline generated directories
+
+instacart_data/
+dashboard_files/
+lifecycle-dashboard/
+docs/
+app/

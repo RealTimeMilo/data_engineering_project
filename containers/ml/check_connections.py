@@ -17,6 +17,7 @@ import sys
 
 import analytics
 import mlflow_utils
+import snowflake_sync
 from config import RUN_ID
 from mlflow_utils import finish_pipeline, stage as mlflow_stage
 
@@ -65,6 +66,25 @@ def main() -> int:
     else:
         print("Analytics disabled: ANALYTICS_DB_HOST is empty")
         ok = False
+
+    print(
+        f"Snowflake enabled={snowflake_sync.enabled()} "
+        f"account={snowflake_sync.ACCOUNT or '(unset)'}"
+    )
+    if snowflake_sync.enabled():
+        try:
+            with snowflake_sync.connect() as conn, conn.cursor() as cur:
+                cur.execute("SELECT CURRENT_USER(), CURRENT_DATABASE(), CURRENT_WAREHOUSE()")
+                user, database, warehouse = cur.fetchone()
+                print(
+                    f"Snowflake: connected as {user} to {database} "
+                    f"(warehouse={warehouse})"
+                )
+        except Exception as exc:  # noqa: BLE001
+            print(f"Snowflake: FAILED - {exc}")
+            ok = False
+    else:
+        print("Snowflake disabled (optional): SNOWFLAKE_ACCOUNT/DATABASE are empty")
 
     print("ALL CHECKS PASSED" if ok else "CHECKS INCOMPLETE")
     return 0 if ok else 1

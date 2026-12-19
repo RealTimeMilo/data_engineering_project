@@ -26,12 +26,14 @@ except ImportError:  # Ray 2.40 keeps the concrete aggs under _internal
     from ray.data._internal.aggregate import Count, Max, Mean, Min
 
 import analytics
+import snowflake_sync
 from config import (
     FEATURE_COLUMNS,
     FEATURES_PREFIX,
     LABEL_COLUMN,
     MAX_ROWS,
     PARQUET_PREFIX,
+    RAY_ADDRESS,
     RAY_OBJECT_STORE_BYTES,
     RUN_ID,
     TEST_BUCKETS,
@@ -45,12 +47,23 @@ logger = configure_logging("preprocess")
 
 
 def _init_ray() -> None:
-    ray.init(
-        ignore_reinit_error=True,
-        object_store_memory=RAY_OBJECT_STORE_BYTES,
-        logging_level="WARNING",
-        include_dashboard=False,
-    )
+    if RAY_ADDRESS:
+        # ray_driver.sh already joined this task to the shared cluster as a
+        # driver-only node ("auto" = the local raylet). Work is scheduled on
+        # the head/worker services, not inside this ECS task.
+        ray.init(
+            address=RAY_ADDRESS,
+            ignore_reinit_error=True,
+            logging_level="WARNING",
+        )
+    else:
+        # Local development fallback: a single-node cluster in this process.
+        ray.init(
+            ignore_reinit_error=True,
+            object_store_memory=RAY_OBJECT_STORE_BYTES,
+            logging_level="WARNING",
+            include_dashboard=False,
+        )
     logger.info("Ray initialized with resources: %s", ray.cluster_resources())
 
 
@@ -193,6 +206,8 @@ def main() -> None:
     df["event_timestamp"] = pd.Timestamp.utcnow()
     offline_cols = ["user_id", "product_id", "event_timestamp"] + FEATURE_COLUMNS + [LABEL_COLUMN]
     write_parquet(df[offline_cols], f"{features_uri}/offline/features.parquet")
+    # Optional Snowflake consumption copy (no-op unless SNOWFLAKE_* is set).
+    snowflake_sync.record_features(df[offline_cols], run_id=RUN_ID)
 
     ray.shutdown()
     logger.info("Preprocess complete.")
