@@ -5,6 +5,11 @@ Every step runs as a one-off ECS Fargate task using the `instacart-ml` image
 (and `instacart-inference` for serving). The tasks are created by
 terraform/ml_pipeline.tf; this DAG just launches them with per-run overrides.
 
+The Ray head/worker ECS services are on-demand (desired_count 0 in
+Terraform). The DAG scales them up after ingest (just before preprocess) and
+back to 0 in a `ray_down` task with trigger_rule=all_done, so they stop billing
+even when a step fails.
+
 Required Airflow Variables (sensible defaults are baked in):
     ML_AWS_CONN_ID          Airflow AWS connection (aws_default or None for task role)
     ML_ECS_CLUSTER          ECS cluster name
@@ -26,6 +31,11 @@ from datetime import datetime, timedelta
 from airflow import DAG
 from airflow.models import Variable
 from airflow.providers.amazon.aws.operators.ecs import EcsRunTaskOperator
+from airflow.providers.standard.operators.python import PythonOperator
+
+from lib.notifications import notify_failure, notify_success
+from lib.ray_cluster import scale_ray_down as _scale_ray_down
+from lib.ray_cluster import scale_ray_up as _scale_ray_up
 
 # None => use the ambient AWS credentials (ECS task role / EC2 instance role).
 # Set the ML_AWS_CONN_ID Variable to use an Airflow connection instead.
@@ -50,6 +60,38 @@ TASK_DEFS = {
 
 # Container name per step (the Feast task def uses a different container name).
 CONTAINERS = {"feast": Variable.get("ML_FEAST_CONTAINER_NAME", default_var="feast")}
+
+# Shared Ray head/worker ECS services. They default to desired_count 0 in
+# Terraform (on-demand); this DAG brings them up before preprocess/train and
+# scales them back to 0 when the run ends, even if a step fails.
+RAY_HEAD_SERVICE = Variable.get(
+    "ML_RAY_HEAD_SERVICE", default_var=f"{CLUSTER}-ray-head"
+)
+RAY_WORKER_SERVICE = Variable.get(
+    "ML_RAY_WORKER_SERVICE", default_var=f"{CLUSTER}-ray-worker"
+)
+RAY_WORKER_COUNT = int(Variable.get("ML_RAY_WORKER_COUNT", default_var="1"))
+
+
+def scale_ray_up(**_):
+    """Scale the Ray head/worker services up and wait until ECS is stable."""
+    _scale_ray_up(
+        cluster=CLUSTER,
+        head_service=RAY_HEAD_SERVICE,
+        worker_service=RAY_WORKER_SERVICE,
+        region_name=AWS_REGION,
+        worker_count=RAY_WORKER_COUNT,
+    )
+
+
+def scale_ray_down(**_):
+    """Scale Ray back to 0 so Fargate stops billing after the run."""
+    _scale_ray_down(
+        cluster=CLUSTER,
+        head_service=RAY_HEAD_SERVICE,
+        worker_service=RAY_WORKER_SERVICE,
+        region_name=AWS_REGION,
+    )
 
 NETWORK_CONFIGURATION = {
     "awsvpcConfiguration": {
@@ -123,6 +165,7 @@ def ml_task(
     return EcsRunTaskOperator(
         task_id=task_id,
         aws_conn_id=AWS_CONN_ID,
+        region_name=AWS_REGION,
         cluster=CLUSTER,
         task_definition=TASK_DEFS[step],
         launch_type="FARGATE",
@@ -153,9 +196,16 @@ with DAG(
     start_date=datetime(2026, 1, 1),
     catchup=False,
     max_active_runs=1,
+    on_failure_callback=notify_failure,
+    on_success_callback=notify_success,
     tags=["ml", "instacart", "ecs", "ray"],
     params={"sample_fraction": 0.1},
 ) as dag:
+
+    t_ray_up = PythonOperator(
+        task_id="ray_up",
+        python_callable=scale_ray_up,
+    )
 
     t_ingest = ml_task(
         "ingest",
@@ -194,4 +244,20 @@ with DAG(
     t_evaluate = ml_task("evaluate", "evaluate", ["python", "evaluate.py"], [])
     t_deploy = ml_task("deploy", "deploy", ["python", "deploy.py"], [])
 
-    t_ingest >> t_preprocess >> t_feast >> t_train >> t_evaluate >> t_deploy
+    # all_done: scale Ray down even when a pipeline step fails.
+    t_ray_down = PythonOperator(
+        task_id="ray_down",
+        python_callable=scale_ray_down,
+        trigger_rule="all_done",
+    )
+
+    (
+        t_ingest
+        >> t_ray_up
+        >> t_preprocess
+        >> t_feast
+        >> t_train
+        >> t_evaluate
+        >> t_deploy
+        >> t_ray_down
+    )

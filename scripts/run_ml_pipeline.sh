@@ -15,7 +15,27 @@ CLUSTER=${ML_CLUSTER:-sde-airflow-dev-ml}
 CONTAINER=${ML_CONTAINER_NAME:-ml-task}
 SAMPLE=${ML_SAMPLE_FRACTION:-0.1}
 RUN_ID=${1:-run-$(date +%Y%m%d-%H%M%S)}
-TF="terraform -chdir=$(dirname "$0")/../terraform"
+SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
+TF="terraform -chdir=$SCRIPT_DIR/../terraform"
+
+RAY_STARTED=0
+cleanup() {
+  if [ "$RAY_STARTED" = 1 ]; then
+    echo "=== scaling shared Ray head/worker down ==="
+    bash "$SCRIPT_DIR/ray_services.sh" down ||
+      echo "warning: failed to scale Ray down; run 'make ray-down'" >&2
+  fi
+}
+trap cleanup EXIT
+
+ensure_ray_up() {
+  if [ "$RAY_STARTED" = 1 ]; then
+    return 0
+  fi
+  echo "=== scaling shared Ray head/worker up ==="
+  bash "$SCRIPT_DIR/ray_services.sh" up || return 1
+  RAY_STARTED=1
+}
 
 SUBNETS=${ML_SUBNETS:-$($TF output -json ml_subnets | python3 -c 'import sys,json;print(",".join(json.load(sys.stdin)))')}
 SG=${ML_SG:-$($TF output -raw ml_security_group_id)}
@@ -82,6 +102,14 @@ started=0
 for step in ingest preprocess feast train evaluate deploy; do
   if [ "$step" = "$START" ]; then started=1; fi
   [ "$started" = 1 ] || continue
+  case "$step" in
+    preprocess | train)
+      if ! ensure_ray_up; then
+        echo "PIPELINE FAILED: could not start shared Ray head/worker"
+        exit 1
+      fi
+      ;;
+  esac
   if ! run_step "$step"; then
     echo "PIPELINE FAILED at step: $step"
     exit 1
