@@ -2,11 +2,11 @@
 Ray Serve deployment for the Instacart reorder model.
 
 Endpoints (HTTP, consumed by the Go gRPC gateway):
-    GET  /health          -> liveness + readiness flags
-    GET  /metadata        -> model + feature metadata
-    POST /predict         -> raw feature instances
-    POST /predict_online  -> (user_id, product_id) pairs; features are fetched
-                             from the Feast Postgres online store, then scored.
+    GET  /health            -> liveness + readiness flags
+    GET  /v1/metadata       -> model + feature metadata
+    POST /v1/predict        -> raw feature instances
+    POST /v1/predict_online -> (user_id, product_id) pairs; features are fetched
+                               from the Feast Postgres online store, then scored.
 
 The deployment starts even if the model or Feast online store is temporarily
 unavailable (e.g. the pipeline hasn't produced a model yet); endpoints then
@@ -156,7 +156,7 @@ class ReorderService:
             "model": self.model_uri,
         }
 
-    @app.get("/metadata")
+    @app.get("/v1/metadata")
     def metadata(self) -> dict:
         return {
             "model": self.model_uri,
@@ -165,7 +165,7 @@ class ReorderService:
             "features": self.feats,
         }
 
-    @app.post("/predict", response_model=PredictResponse)
+    @app.post("/v1/predict", response_model=PredictResponse)
     def predict(self, request: PredictRequest) -> PredictResponse:
         if not request.instances:
             raise HTTPException(status_code=400, detail="No instances provided")
@@ -177,7 +177,7 @@ class ReorderService:
             probabilities=self._score(frame[self.feats]), model=self.model_uri
         )
 
-    @app.post("/predict_online", response_model=PredictResponse)
+    @app.post("/v1/predict_online", response_model=PredictResponse)
     def predict_online(self, request: OnlineRequest) -> PredictResponse:
         if not request.entities:
             raise HTTPException(status_code=400, detail="No entities provided")
