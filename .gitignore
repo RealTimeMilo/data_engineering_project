@@ -166,3 +166,5 @@ dashboard_files/
 lifecycle-dashboard/
 docs/
 app/
+postman/
+.postman/
