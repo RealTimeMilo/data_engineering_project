@@ -1,4 +1,4 @@
-"""Read-only queries for historical Instacart and live storefront orders."""
+"""Read-only queries for historical Instacart orders."""
 
 from __future__ import annotations
 
@@ -20,22 +20,10 @@ async def user_exists(
     db: Database, user_id: str, historical_user_id: int | None
 ) -> bool:
     return bool(
-        await db.fetchval(
-            """
-            SELECT
-                (
-                    $1::bigint IS NOT NULL
-                    AND EXISTS (SELECT 1 FROM orders WHERE user_id = $1::bigint)
-                )
-                OR EXISTS (
-                    SELECT 1 FROM storefront_orders WHERE user_id = $2
-                )
-                OR EXISTS (
-                    SELECT 1 FROM interaction_events WHERE user_id = $2
-                )
-            """,
+        historical_user_id is not None
+        and await db.fetchval(
+            "SELECT EXISTS (SELECT 1 FROM orders WHERE user_id = $1::bigint)",
             historical_user_id,
-            user_id,
         )
     )
 
@@ -49,6 +37,8 @@ async def list_orders(
     limit: int,
     offset: int,
 ) -> tuple[list[dict[str, Any]], int]:
+    if historical_user_id is None or (source and source != "instacart"):
+        return [], 0
     rows = await db.fetch(
         f"""
         WITH historical AS (
@@ -67,58 +57,19 @@ async def list_orders(
                     AS reordered_item_count,
                 NULL::double precision AS subtotal,
                 NULL::double precision AS delivery_fee,
-                NULL::double precision AS total,
-                1 AS sort_group
+                NULL::double precision AS total
             FROM orders o
             LEFT JOIN ({ALL_ORDER_PRODUCTS}) op ON op.order_id = o.order_id
-            WHERE $1::bigint IS NOT NULL AND o.user_id = $1::bigint
+            WHERE o.user_id = $1::bigint
             GROUP BY o.order_id, o.user_id, o.order_number, o.order_dow,
                      o.order_hour_of_day, o.days_since_prior_order
-        ),
-        storefront AS (
-            SELECT
-                so.order_id::text AS order_id,
-                so.user_id,
-                'storefront'::text AS source,
-                NULL::int AS order_number,
-                so.created_at AS ordered_at,
-                EXTRACT(DOW FROM so.created_at)::int AS day_of_week,
-                EXTRACT(HOUR FROM so.created_at)::int AS hour_of_day,
-                NULL::double precision AS days_since_prior_order,
-                COUNT(oi.product_id)::int AS item_count,
-                COALESCE(SUM(oi.quantity), 0)::int AS unit_count,
-                NULL::int AS reordered_item_count,
-                so.subtotal::double precision AS subtotal,
-                so.delivery_fee::double precision AS delivery_fee,
-                so.total::double precision AS total,
-                0 AS sort_group
-            FROM storefront_orders so
-            LEFT JOIN storefront_order_items oi ON oi.order_id = so.order_id
-            WHERE so.user_id = $2
-            GROUP BY so.order_id, so.user_id, so.created_at, so.subtotal,
-                     so.delivery_fee, so.total
-        ),
-        combined AS (
-            SELECT * FROM historical
-            UNION ALL
-            SELECT * FROM storefront
-        ),
-        filtered AS (
-            SELECT *
-            FROM combined
-            WHERE $3::text IS NULL OR source = $3::text
         )
         SELECT *, COUNT(*) OVER()::int AS total_count
-        FROM filtered
-        ORDER BY sort_group ASC,
-                 ordered_at DESC NULLS LAST,
-                 order_number DESC NULLS LAST,
-                 order_id DESC
-        LIMIT $4 OFFSET $5
+        FROM historical
+        ORDER BY order_number DESC NULLS LAST, order_id DESC
+        LIMIT $2 OFFSET $3
         """,
         historical_user_id,
-        user_id,
-        source,
         limit,
         offset,
     )
@@ -127,52 +78,14 @@ async def list_orders(
     total = int(rows[0]["total_count"])
     return [dict(row) for row in rows], total
 
-
 async def get_basket(
     db: Database,
     *,
     source: str,
     order_key: str | int,
 ) -> dict[str, Any] | None:
-    if source == "storefront":
-        order = await db.fetchrow(
-            """
-            SELECT order_id::text AS order_id, user_id, session_id,
-                   NULL::int AS order_number, created_at AS ordered_at,
-                   EXTRACT(DOW FROM created_at)::int AS day_of_week,
-                   EXTRACT(HOUR FROM created_at)::int AS hour_of_day,
-                   NULL::double precision AS days_since_prior_order,
-                   subtotal::double precision AS subtotal,
-                   delivery_fee::double precision AS delivery_fee,
-                   total::double precision AS total
-            FROM storefront_orders
-            WHERE order_id = $1::uuid
-            """,
-            order_key,
-        )
-        if order is None:
-            return None
-        items = await db.fetch(
-            """
-            SELECT oi.product_id, p.product_name, p.aisle, p.department,
-                   oi.quantity, oi.unit_price::double precision AS unit_price,
-                   (oi.unit_price * oi.quantity)::double precision AS line_total,
-                   NULL::int AS add_to_cart_order,
-                   NULL::boolean AS reordered
-            FROM storefront_order_items oi
-            JOIN product_analytics p ON p.product_id = oi.product_id
-            WHERE oi.order_id = $1::uuid
-            ORDER BY oi.product_id
-            """,
-            order_key,
-        )
-        result = dict(order)
-        result["source"] = "storefront"
-        result["items"] = [dict(row) for row in items]
-        result["item_count"] = len(items)
-        result["unit_count"] = sum(int(row["quantity"]) for row in items)
-        return result
-
+    if source != "instacart" or not isinstance(order_key, int):
+        return None
     order = await db.fetchrow(
         """
         SELECT order_id::text AS order_id, user_id::text AS user_id,
@@ -212,7 +125,6 @@ async def get_basket(
     result["unit_count"] = len(items)
     return result
 
-
 async def get_product_metadata(
     db: Database, product_id: int
 ) -> dict[str, Any] | None:
@@ -236,6 +148,8 @@ async def get_product_history(
     historical_user_id: int | None,
     product_id: int,
 ) -> dict[str, Any] | None:
+    if historical_user_id is None:
+        return None
     historical = await db.fetch(
         f"""
         WITH user_orders AS (
@@ -245,7 +159,7 @@ async def get_product_history(
                        ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
                    )::double precision AS day_offset
             FROM orders
-            WHERE $1::bigint IS NOT NULL AND user_id = $1::bigint
+            WHERE user_id = $1::bigint
         ),
         purchases AS (
             SELECT o.order_id::text AS order_id, o.order_number,
@@ -263,34 +177,13 @@ async def get_product_history(
         historical_user_id,
         product_id,
     )
-    storefront = await db.fetch(
-        """
-        SELECT so.order_id::text AS order_id, so.created_at AS ordered_at,
-               oi.quantity, oi.unit_price::double precision AS unit_price
-        FROM storefront_orders so
-        JOIN storefront_order_items oi ON oi.order_id = so.order_id
-        WHERE so.user_id = $1 AND oi.product_id = $2
-        ORDER BY so.created_at DESC, so.order_id DESC
-        """,
-        user_id,
-        product_id,
-    )
-
-    if not historical and not storefront:
+    if not historical:
         return None
 
     historical_times = len(historical)
-    storefront_times = len(storefront)
     historical_reorders = sum(
         1 for row in historical if int(row["reordered"]) == 1
     )
-    historical_quantity = historical_times
-    storefront_quantity = sum(int(row["quantity"]) for row in storefront)
-    total_quantity = historical_quantity + storefront_quantity
-    storefront_repeats = max(0, storefront_times - 1)
-    reorder_count = historical_reorders + storefront_repeats
-    times_bought = historical_times + storefront_times
-
     add_positions = [
         int(row["add_to_cart_order"])
         for row in historical
@@ -301,92 +194,47 @@ async def get_product_history(
         if add_positions
         else None
     )
-
     order_numbers = [
         int(row["order_number"])
         for row in historical
         if row["order_number"] is not None
     ]
-    latest_day_offset = (
-        float(historical[0]["latest_day_offset"]) if historical else None
+    latest_day_offset = float(historical[0]["latest_day_offset"])
+    last_historical_offset = max(float(row["day_offset"]) for row in historical)
+    days_since_last = round(
+        max(0.0, latest_day_offset - last_historical_offset), 2
     )
-    last_historical_offset = (
-        max(float(row["day_offset"]) for row in historical)
-        if historical
-        else None
-    )
-
-    now = datetime.now(timezone.utc)
-    if storefront:
-        last_purchased_at = storefront[0]["ordered_at"]
-        days_since_last = round(
-            (now - last_purchased_at).total_seconds() / 86400.0, 2
-        )
-        basis = "storefront"
-        last_purchase_order_id = storefront[0]["order_id"]
-    elif historical:
-        days_since_last = round(
-            max(0.0, float(latest_day_offset) - float(last_historical_offset)), 2
-        )
-        last_purchased_at = None
-        basis = "order_sequence"
-        last_purchase_order_id = historical[0]["order_id"]
-    else:  # pragma: no cover - guarded by the empty check above
-        days_since_last = None
-        last_purchased_at = None
-        basis = "none"
-        last_purchase_order_id = None
-
-    purchases: list[dict[str, Any]] = []
-    for row in storefront:
-        purchases.append(
-            {
-                "order_id": row["order_id"],
-                "source": "storefront",
-                "ordered_at": row["ordered_at"],
-                "order_number": None,
-                "quantity": int(row["quantity"]),
-                "add_to_cart_order": None,
-                "reordered": None,
-                "days_since_first_order": None,
-            }
-        )
-    for row in historical:
-        purchases.append(
-            {
-                "order_id": row["order_id"],
-                "source": "instacart",
-                "ordered_at": None,
-                "order_number": int(row["order_number"]),
-                "quantity": 1,
-                "add_to_cart_order": int(row["add_to_cart_order"]),
-                "reordered": bool(row["reordered"]),
-                "days_since_first_order": round(float(row["day_offset"]), 2),
-            }
-        )
-
+    purchases = [
+        {
+            "order_id": row["order_id"],
+            "source": "instacart",
+            "ordered_at": None,
+            "order_number": int(row["order_number"]),
+            "quantity": 1,
+            "add_to_cart_order": int(row["add_to_cart_order"]),
+            "reordered": bool(row["reordered"]),
+            "days_since_first_order": round(float(row["day_offset"]), 2),
+        }
+        for row in historical
+    ]
     return {
-        "times_bought": times_bought,
+        "times_bought": historical_times,
         "historical_times_bought": historical_times,
-        "storefront_times_bought": storefront_times,
-        "total_quantity": total_quantity,
+        "storefront_times_bought": 0,
+        "total_quantity": historical_times,
         "historical_reorder_count": historical_reorders,
-        "storefront_repeat_purchases": storefront_repeats,
-        "reorder_count": reorder_count,
-        "reorder_rate": (
-            round(reorder_count / times_bought, 4) if times_bought else None
-        ),
-        "historical_reorder_rate": (
-            round(historical_reorders / historical_times, 4)
-            if historical_times
-            else None
+        "storefront_repeat_purchases": 0,
+        "reorder_count": historical_reorders,
+        "reorder_rate": round(historical_reorders / historical_times, 4),
+        "historical_reorder_rate": round(
+            historical_reorders / historical_times, 4
         ),
         "average_add_to_cart_order": average_add_to_cart,
         "first_purchase_order_number": min(order_numbers) if order_numbers else None,
         "last_purchase_order_number": max(order_numbers) if order_numbers else None,
-        "last_purchase_order_id": last_purchase_order_id,
-        "last_purchased_at": last_purchased_at,
+        "last_purchase_order_id": historical[0]["order_id"],
+        "last_purchased_at": None,
         "days_since_last_purchase": days_since_last,
-        "days_since_last_purchase_basis": basis,
+        "days_since_last_purchase_basis": "order_sequence",
         "purchases": purchases,
     }
