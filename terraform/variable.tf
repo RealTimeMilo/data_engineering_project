@@ -37,6 +37,12 @@ variable "domain_name" {
   default     = "data-platform-airflow.ohmilo.com"
 }
 
+variable "ml_api_domain_name" {
+  description = "FQDN for the ML inference API over HTTPS. Empty disables the ML ACM certificate and host rule."
+  type        = string
+  default     = "ml-api.ohmilo.com"
+}
+
 variable "route53_zone_id" {
   description = "Existing Route53 hosted zone ID. If empty and domain_name is set, a new zone is created."
   type        = string
@@ -341,6 +347,12 @@ variable "ml_worker_memory" {
 }
 
 # --- Shared Ray cluster (terraform/ray_cluster.tf) -------------------------
+variable "ray_head_desired_count" {
+  description = "Default Ray head task count (0 = on-demand; scaled by the pipeline)"
+  type        = number
+  default     = 0
+}
+
 variable "ray_head_cpu" {
   description = "CPU units for the Ray head task (2048 = 2 vCPU)"
   type        = string
@@ -366,9 +378,9 @@ variable "ray_worker_memory" {
 }
 
 variable "ray_worker_desired_count" {
-  description = "Number of long-lived Ray worker tasks"
+  description = "Default Ray worker task count (0 = on-demand; the pipeline scales workers up)"
   type        = number
-  default     = 1
+  default     = 0
 }
 
 variable "ml_inference_cpu" {
@@ -389,6 +401,12 @@ variable "ml_default_model_version" {
   default     = "latest"
 }
 
+variable "ml_candidate_model_version" {
+  description = "Optional second inference worker model version (S3 prefix under ML_MODELS_PREFIX). Empty disables the second worker."
+  type        = string
+  default     = ""
+}
+
 variable "ml_default_experiment" {
   description = "Optional default experiment name from ml_experiments (empty disables)"
   type        = string
@@ -401,28 +419,15 @@ variable "ml_experiments" {
   default     = "{}"
 }
 
-variable "feast_dashboard_port" {
-  description = "ALB listener port for the Feast feature catalog dashboard"
-  type        = number
-  default     = 8083
-}
-
-variable "feast_dashboard_desired_count" {
-  description = "Desired task count for the Feast feature catalog dashboard"
-  type        = number
-  default     = 1
-}
-
-variable "feast_dashboard_cpu" {
-  description = "CPU units for the Feast dashboard task"
+variable "ml_metrics_otlp_endpoint" {
+  description = "OTLP/HTTP base endpoint for inference OpenTelemetry metrics (for example http://collector:4318). Empty disables metrics export."
   type        = string
-  default     = "512"
-}
+  default     = ""
 
-variable "feast_dashboard_memory" {
-  description = "Memory (MiB) for the Feast dashboard task"
-  type        = string
-  default     = "1024"
+  validation {
+    condition     = var.ml_metrics_otlp_endpoint == "" || can(regex("^https?://[^<>[:space:]]+$", var.ml_metrics_otlp_endpoint))
+    error_message = "ml_metrics_otlp_endpoint must be empty or an http(s) base URL (replace any <placeholder>)."
+  }
 }
 
 variable "ml_inference_desired_count" {
