@@ -16,6 +16,9 @@
 #   ML_RAY_UP_SCHEDULE    optional cron (UTC) for ray_cluster_up
 #   ML_RAY_DOWN_SCHEDULE  optional cron (UTC) for ray_cluster_down
 #   NOTIFY_TOPIC_ARN      optional override for the SNS notifications topic
+#   JIRA_CONN_ID          optional Jira connection ID (default: my-jira-conn)
+#   JIRA_PROJECT_ID       optional Jira project ID (default: 10001)
+#   JIRA_ISSUE_TYPE_ID    optional Jira issue type ID (default: 10004)
 set -uo pipefail
 
 TF="terraform -chdir=$(dirname "$0")/../terraform"
@@ -73,4 +76,7 @@ fi
 if [ -n "${ML_RAY_DOWN_SCHEDULE:-}" ]; then
   upsert ML_RAY_DOWN_SCHEDULE "$ML_RAY_DOWN_SCHEDULE"
 fi
+[ -n "${JIRA_CONN_ID:-}" ] && upsert JIRA_CONN_ID "$JIRA_CONN_ID"
+[ -n "${JIRA_PROJECT_ID:-}" ] && upsert JIRA_PROJECT_ID "$JIRA_PROJECT_ID"
+[ -n "${JIRA_ISSUE_TYPE_ID:-}" ] && upsert JIRA_ISSUE_TYPE_ID "$JIRA_ISSUE_TYPE_ID"
 echo "Done."
