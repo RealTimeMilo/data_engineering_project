@@ -1,0 +1,3 @@
+$kind: collection
+variables:
+  base_url: http://sde-airflow-dev-alb-975858539.us-east-2.elb.amazonaws.com:8082
