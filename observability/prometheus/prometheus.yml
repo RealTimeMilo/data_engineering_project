@@ -1,0 +1,7 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+# OTLP metrics are pushed into Prometheus through its native OTLP receiver
+# (enabled with --web.enable-otlp-receiver in docker-compose.yml).
+scrape_configs: []
