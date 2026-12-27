@@ -1,19 +1,17 @@
-
 * [Data engineering project template](#data-engineering-project-template)
-    * [Run Data Pipeline](#run-data-pipeline)
-        * [Run on codespaces](#run-on-codespaces)
-        * [Run locally](#run-locally)
-    * [Architecture and services in this template](#architecture-and-services-in-this-template)
-    * [Using template](#using-template)
-    * [Writing pipelines](#writing-pipelines)
-    * [(Optional) Advanced cloud setup](#optional-advanced-cloud-setup)
-        * [Prerequisites:](#prerequisites)
-        * [Tear down infra](#tear-down-infra)
-
+  * [Run Data Pipeline](#run-data-pipeline)
+    * [Run on codespaces](#run-on-codespaces)
+    * [Run locally](#run-locally)
+  * [Architecture and services in this template](#architecture-and-services-in-this-template)
+  * [Using template](#using-template)
+  * [Writing pipelines](#writing-pipelines)
+  * [(Optional) Advanced cloud setup](#optional-advanced-cloud-setup)
+    * [Prerequisites:](#prerequisites)
+    * [Tear down infra](#tear-down-infra)
 
 # Data engineering project template
 
-Detailed explanation can be found **[`in this post`](https://www.startdataengineering.com/post/data-engineering-projects-with-free-template/)**
+Detailed explanation can be found [`in this post`](https://www.startdataengineering.com/post/data-engineering-projects-with-free-template/)
 
 ## Run Data Pipeline
 
@@ -23,14 +21,14 @@ Code available at **[data_engineering_project_template](https://github.com/josep
 
 You can run this data pipeline using GitHub codespaces. Follow the instructions below.
 
-1. Create codespaces by going to the **[data_engineering_project_template](https://github.com/josephmachado/data_engineering_project_template/tree/main?tab=readme-ov-file#data-engineering-project-template)** repository, cloning it(or click `Use this template` button) and then clicking on `Create codespaces on main` button.
-2. Wait for codespaces to start, then in the terminal type `make up`.
-3. Wait for `make up` to complete, and then wait for 30s (for Airflow to start).
-4. After 30s go to the `ports` tab and click on the link exposing port `8080` to access Airflow UI (username and password is `airflow`).
-
-![codespaces start](./assets/images/cs1.png)
-![codespaces make up](./assets/images/cs2.png)
-![codespaces open url](./assets/images/cs3.png)
+> 1. Create codespaces by going to the **[data_engineering_project_template](https://github.com/josephmachado/data_engineering_project_template/tree/main?tab=readme-ov-file#data-engineering-project-template)** repository, cloning it(or click `Use this template` button) and then clicking on `Create codespaces on main` button.
+> 2. Wait for codespaces to start, then in the terminal type `make up`.
+> 3. Wait for `make up` to complete, and then wait for 30s (for Airflow to start).
+> 4. After 30s go to the `ports` tab and click on the link exposing port `8080` to access Airflow UI (username and password is `airflow`).
+>
+> ![codespaces start](./assets/images/cs1.png)
+> ![codespaces make up](./assets/images/cs2.png)
+> ![codespaces open url](./assets/images/cs3.png)
 
 ### Run locally
 
@@ -49,18 +47,19 @@ make up
 sleep 30 # wait for Airflow to start
 make ci # run checks and tests
 ```
+
 Go to [http:localhost:8080](http:localhost:8080) to see the Airflow UI. Username and password are both `airflow`.
 
 ## Architecture and services in this template
 
 This data engineering project template, includes the following:
 
-1. **`Airflow`**: To schedule and orchestrate DAGs.
-2. **`Postgres`**: To store Airflow's details (which you can see via Airflow UI) and also has a schema to represent upstream databases.
-3. **`DuckDB`**: To act as our warehouse
-4. **`Quarto with Plotly`**: To convert code in `markdown` format to html files that can be embedded in your app or servered as is.
-5. **`cuallee`**: To run data quality checks on the data we extracted from CoinCap API.
-6. **`minio`**: To provide an S3 compatible open source storage system.
+1. `Airflow`: To schedule and orchestrate DAGs.
+2. `Postgres`: To store Airflow's details (which you can see via Airflow UI) and also has a schema to represent upstream databases.
+3. `DuckDB`: To act as our warehouse
+4. `Quarto with Plotly`: To convert code in `markdown` format to html files that can be embedded in your app or servered as is.
+5. `cuallee`: To run data quality checks on the data we extracted from CoinCap API.
+6. `minio`: To provide an S3 compatible open source storage system.
 
 For simplicity services 1-5 of the above are installed and run in one container defined [here](./containers/airflow/Dockerfile).
 
@@ -113,8 +112,8 @@ If you want to run your code on an EC2 instance, with terraform, follow the step
 
 ### Prerequisites:
 
-1. [Terraform](https://learn.hashicorp.com/tutorials/terraform/install-cli) 
-2. [AWS account](https://aws.amazon.com/) 
+1. [Terraform](https://learn.hashicorp.com/tutorials/terraform/install-cli)
+2. [AWS account](https://aws.amazon.com/)
 3. [AWS CLI installed](https://docs.aws.amazon.com/cli/latest/userguide/install-cliv2.html) and [configured](https://docs.aws.amazon.com/cli/latest/userguide/cli-chap-configure.html)
 
 You can create your GitHub repository based on this template by clicking on the `Use this template button in the **[data_engineering_project_template](https://github.com/josephmachado/data_engineering_project_template)** repository. Clone your repository and replace content in the following files
@@ -143,9 +142,9 @@ make cloud-metabase # this command will forward Metabase port from EC2 to your m
 
 For the [continuous delivery](https://github.com/josephmachado/data_engineering_project_template/blob/main/.github/workflows/cd.yml) to work, set up the infrastructure with terraform, & defined the following repository secrets. You can set up the repository secrets by going to `Settings > Secrets > Actions > New repository secret`.
 
-1. **`SERVER_SSH_KEY`**: We can get this by running `terraform -chdir=./terraform output -raw private_key` in the project directory and paste the entire content in a new Action secret called SERVER_SSH_KEY.
-2. **`REMOTE_HOST`**: Get this by running `terraform -chdir=./terraform output -raw ec2_public_dns` in the project directory.
-3. **`REMOTE_USER`**: The value for this is **ubuntu**.
+1. `SERVER_SSH_KEY`: We can get this by running `terraform -chdir=./terraform output -raw private_key` in the project directory and paste the entire content in a new Action secret called SERVER_SSH_KEY.
+2. `REMOTE_HOST`: Get this by running `terraform -chdir=./terraform output -raw ec2_public_dns` in the project directory.
+3. `REMOTE_USER`: The value for this is **ubuntu**.
 
 ### WorkOS AuthKit SSO (EC2 Airflow)
 
@@ -156,43 +155,45 @@ login (`airflow` / `airflow`), so this is safe to add to an existing stack.
 How it works:
 
 - `containers/airflow/webserver_config.py` is mounted read-only by
-  `docker-compose.yml` (the ECS image is left untouched). When WorkOS is
-  configured it sets `AUTH_TYPE = AUTH_OAUTH`, registers a `workos` OAuth
-  provider against the AuthKit OIDC discovery document, and installs a small
-  `FabAirflowSecurityManagerOverride` subclass that maps a WorkOS identity to an
-  Airflow user.
+`docker-compose.yml` (the ECS image is left untouched). When WorkOS is
+configured it sets `AUTH_TYPE = AUTH_OAUTH`, registers a `workos` OAuth
+provider against the AuthKit OIDC discovery document, and installs a small
+`FabAirflowSecurityManagerOverride` subclass that maps a WorkOS identity to an
+Airflow user.
 - `Authlib` (OAuth client) and `Flask-Mail` (needed for self-registration) are
-  added to `containers/airflow/requirements.txt`.
+added to `containers/airflow/requirements.txt`.
 
 Set up:
 
 1. In the WorkOS Dashboard create an **AuthKit** application and copy its
-   **Client ID**, **Client secret**, and **AuthKit domain**
-   (for example `https://your-app.authkit.app`).
-2. Add the redirect URI to the AuthKit application:
-   `<AIRFLOW__API__BASE_URL>/auth/oauth-authorized/workos`.
-   On the ALB that is `http://<alb-dns>/auth/oauth-authorized/workos`.
-3. Provide the values to the EC2 Airflow environment (repo `.env`, or CI/SSM):
 
+   **Client ID**, **Client secret**, and **AuthKit domain**
+    (for example `https://your-app.authkit.app`).
+2. Add the redirect URI to the AuthKit application:
+
+   `<AIRFLOW__API__BASE_URL>/auth/oauth-authorized/workos`.
+    On the ALB that is `http://<alb-dns>/auth/oauth-authorized/workos`.
+3. Provide the values to the EC2 Airflow environment (repo `.env`, or CI/SSM):
    ```shell
-   WORKOS_CLIENT_ID=client_...
-   WORKOS_CLIENT_SECRET=sk_...
-   WORKOS_AUTHKIT_DOMAIN=https://your-app.authkit.app
-   # Public URL of the UI, used to build the OAuth redirect URI
-   AIRFLOW__API__BASE_URL=http://<alb-dns>
-   # optional
-   WORKOS_DEFAULT_ROLE=Viewer
-   WORKOS_ADMIN_EMAILS=you@example.com     # comma-separated; granted Admin
+    WORKOS_CLIENT_ID=client_...
+    WORKOS_CLIENT_SECRET=sk_...
+    WORKOS_AUTHKIT_DOMAIN=https://your-app.authkit.app
+    # Public URL of the UI, used to build the OAuth redirect URI
+    AIRFLOW__API__BASE_URL=http://<alb-dns>
+    # optional
+    WORKOS_DEFAULT_ROLE=Viewer
+    WORKOS_ADMIN_EMAILS=you@example.com     # comma-separated; granted Admin
    ```
 4. Rebuild and restart with `make up` (or let the CD deploy run), then sign in
+
    with the **WorkOS** button.
 
 Notes:
 
 - New users auto-register with `WORKOS_DEFAULT_ROLE` (`Viewer`); emails listed
-  in `WORKOS_ADMIN_EMAILS` are granted `Admin`.
+in `WORKOS_ADMIN_EMAILS` are granted `Admin`.
 - The REST API still uses HTTP basic auth with the local admin user, so API
-  access and CI are unaffected.
+access and CI are unaffected.
 - To disable SSO, unset the `WORKOS_*` variables and restart; DB login returns.
 
 ### Second Airflow instance on ECS (Fargate)
@@ -202,15 +203,15 @@ independent Airflow that runs on ECS Fargate and is **additive** — it does not
 modify the EC2 stack.
 
 - **Control plane**: `api-server`, `scheduler`, `dag-processor`, and `triggerer`
-  run as Fargate services in a dedicated ECS cluster (`sde-airflow-dev-ecs`).
+run as Fargate services in a dedicated ECS cluster (`sde-airflow-dev-ecs`).
 - **Task execution**: the scheduler uses Airflow's `AwsEcsExecutor` to launch
-  each DAG task as an ephemeral Fargate task (see
-  `containers/airflow/ecs_executor_config.sh`).
+each DAG task as an ephemeral Fargate task (see
+`containers/airflow/ecs_executor_config.sh`).
 - **Metadata**: its own `airflow_ecs` Postgres database. A small RDS instance is
-  created by default; set `ecs_airflow_postgres_uri` in `terraform.tfvars` to
-  reuse an existing Postgres server instead (and set `create_ecs_airflow_rds = false`).
+created by default; set `ecs_airflow_postgres_uri` in `terraform.tfvars` to
+reuse an existing Postgres server instead (and set `create_ecs_airflow_rds = false`).
 - **Access**: a new listener on the shared ALB at port `8081`. The EC2 Airflow
-  keeps the `:80` listener untouched; WAF still covers the shared ALB.
+keeps the `:80` listener untouched; WAF still covers the shared ALB.
 
 After `make infra-up` (this creates both the EC2 and ECS stacks):
 
@@ -236,14 +237,14 @@ terraform -chdir=./terraform output -raw ecs_airflow_url
 Notes:
 
 - DAGs are baked into the image (`dags/` is copied to `/opt/airflow/dags`) and
-  discovered via Airflow's default local DAG bundle, so no Git connection is
-  required for them to appear. (Only the EC2 Airflow uses the Git DAG bundle,
-  configured in `containers/airflow/ec2_airflow_config.sh`.)
+discovered via Airflow's default local DAG bundle, so no Git connection is
+required for them to appear. (Only the EC2 Airflow uses the Git DAG bundle,
+configured in `containers/airflow/ec2_airflow_config.sh`.)
 - The control-plane services start before the database is migrated and will
-  restart until `make ecs-airflow-init` has run once.
+restart until `make ecs-airflow-init` has run once.
 - To use an existing metadata server, set
-  `ecs_airflow_postgres_uri = "postgresql+psycopg2://user:pass@host:5432/airflow_ecs"`
-  and `create_ecs_airflow_rds = false`.
+`ecs_airflow_postgres_uri = "postgresql+psycopg2://user:pass@host:5432/airflow_ecs"`
+and `create_ecs_airflow_rds = false`.
 
 ### Instacart reorder model on ECS (Ray + FastAPI)
 
@@ -253,7 +254,7 @@ existing infrastructure:
 - **S3 bucket** for `raw/`, `parquet/`, `features/`, and `models/instacart/`.
 - **ECR repos** `…-ml-training` (pipeline image) and `…-ml-inference` (FastAPI).
 - **ECS cluster** `sde-airflow-dev-ml` running one-off Fargate tasks and a
-  long-lived inference service.
+long-lived inference service.
 - **Shared ALB** gets a new listener on port `8082` for the inference API.
 
 The pipeline (`containers/ml/`):
@@ -281,7 +282,7 @@ make ml-ecr-login
 make ml-sample SAMPLE_FRACTION=0.1
 make ml-upload-data              # uploads *.csv to s3://<bucket>/raw/instacart/
 
-make ml-push ML_IMAGE_TAG=v1     # builds + pushes both images
+make ml-push ML_IMAGE_TAG=v1     # builds + pushes training/inference/feast (also updates :latest)
 make infra-up                    # rolls the inference task to tag v1
 ```
 
@@ -298,7 +299,7 @@ Query the inference API:
 ```shell
 URL=$(terraform -chdir=./terraform output -raw ml_inference_url)
 curl "$URL/health"
-curl -X POST "$URL/predict" -H 'Content-Type: application/json' -d '{
+curl -X POST "$URL/v1/predict" -H 'Content-Type: application/json' -d '{
   "instances": [{
     "times_bought": 3, "reorder_rate": 0.66, "avg_add_to_cart": 5,
     "min_add_to_cart": 2, "max_add_to_cart": 9, "user_total_orders": 12,
@@ -313,30 +314,37 @@ curl -X POST "$URL/predict" -H 'Content-Type: application/json' -d '{
 Notes:
 
 - The DAG launches each step as an ECS task via `EcsRunTaskOperator`; it uses
-  `ML_AWS_CONN_ID` (default: ambient task role) plus the `ML_TASK_DEF_*`,
-  `ML_ECS_CLUSTER`, `ML_SUBNET_IDS` and `ML_SECURITY_GROUP` Airflow Variables.
-  `make ecs-airflow-vars` creates the variable values from the Terraform
-  outputs; without them the DAG fails with
-  `InvalidParameterException: subnets can not be empty`.
-- Ray runs as a shared cluster: a long-lived head service plus worker
-  service(s), with pipeline tasks joining as driver-only nodes. Object store
-  memory is capped (`ML_RAY_OBJECT_STORE_BYTES`) because Fargate's `/dev/shm`
-  is small; the pipeline keeps intermediate tables small via sampling.
+`ML_AWS_CONN_ID` (default: ambient task role) plus the `ML_TASK_DEF_*`,
+`ML_ECS_CLUSTER`, `ML_SUBNET_IDS` and `ML_SECURITY_GROUP` Airflow Variables.
+`make ecs-airflow-vars` creates the variable values from the Terraform
+outputs; without them the DAG fails with
+`InvalidParameterException: subnets can not be empty`.
+- Ray runs as a shared cluster: an on-demand head service plus worker
+service(s), with pipeline tasks joining as driver-only nodes. Both default to
+`desired_count = 0` in Terraform; the training DAG scales them up at the start
+and back to 0 in a `ray_down` task (`trigger_rule=all_done`) so they stop
+billing even when a step fails. For manual work use `make ray-up` /
+`make ray-down` (or `scripts/ray_services.sh up|down`). Object store memory is
+capped (`ML_RAY_OBJECT_STORE_BYTES`) because Fargate's `/dev/shm` is small;
+the pipeline keeps intermediate tables small via sampling.
 - The inference service is split into a public **proxy** and an internal
-  **worker**. The proxy selects a model version (optionally from an experiment)
-  and forwards to the worker, which loads `models/instacart/<version>/manifest.json`
-  and dispatches to the LightGBM / XGBoost / scikit-learn adapter. A legacy
-  `model.txt` fallback is preserved; `deploy` only has to copy the run artifacts
-  and force a new deployment. See `containers/ml/serve/README.md`.
+**worker**. The proxy selects a model version (optionally from an experiment)
+and forwards to the worker, which loads `models/instacart/<version>/manifest.json`
+and dispatches to the LightGBM / XGBoost / scikit-learn adapter. A legacy
+`model.txt` fallback is preserved; `deploy` only has to copy the run artifacts
+and force a new deployment. Set `ml_candidate_model_version` to add a second
+worker container on `:8002` pinned to that version; the proxy routes versions
+to workers via `ML_WORKER_URLS`. See `containers/ml/serve/README.md`.
 - YAML-driven training is opt-in: set the `ML_TRAIN_SPEC` Airflow Variable to a
-  spec baked into the training image (for example
-  `jobs/instacart_reorder_xgboost.yaml`). See `containers/ml/mltrain/README.md`.
+spec baked into the training image (for example
+`jobs/instacart_reorder_xgboost.yaml`). See `containers/ml/mltrain/README.md`.
 
 #### Shared Ray cluster and dashboard
 
 The ML tasks do not start their own Ray clusters. Terraform
-(`terraform/ray_cluster.tf`) runs one long-lived Ray head and one or more Ray
-workers as ECS services on the `sde-airflow-dev-ml` cluster:
+(`terraform/ray_cluster.tf`) defines one Ray head and one or more Ray workers as
+ECS services on the `sde-airflow-dev-ml` cluster. They are on-demand
+(`desired_count = 0` by default) and only run while a pipeline is active:
 
 | Service | Role |
 |---------|------|
@@ -355,6 +363,8 @@ SSH tunnel:
 
 ```shell
 make ray-cluster-status                   # head/worker service state
+make ray-up                               # scale head+worker to 1 (needed for dashboard)
+make ray-down                             # scale back to 0
 scripts/ray_dashboard.sh                  # start the tunnel
 scripts/ray_dashboard.sh --open           # start + open the browser
 scripts/ray_dashboard.sh status
@@ -366,6 +376,22 @@ head task, so re-run the script after the head service is redeployed. Rebuild
 and push the ML image (`make ml-push`) after changing the Ray node/driver
 scripts. Use `RAY_DASHBOARD_LOCAL_PORT` to pick a different local port and
 `--task <task-id>` to target a specific head task.
+
+To turn Ray on/off manually from Airflow — or schedule an on/off window — use
+the `ray_cluster_up` and `ray_cluster_down` DAGs (`dags/ray_cluster_control.py`):
+
+```shell
+airflow dags trigger ray_cluster_up
+airflow dags trigger ray_cluster_up --conf '{"worker_count": 2}'
+airflow dags trigger ray_cluster_down
+```
+
+Both are manual by default. Set the Airflow Variables `ML_RAY_UP_SCHEDULE`
+and `ML_RAY_DOWN_SCHEDULE` to cron expressions (UTC) to automate the up/down
+window, for example `0 14 * * 1-5` (8am CST weekdays) and `0 2 * * 2-6`
+(8pm CST weekdays). Leave either unset for manual control. The EC2 Airflow role
+needs the `ecs:UpdateService` permission from `terraform/ec2_runner.tf` for
+these tasks (and the training DAG's `ray_up`/`ray_down` tasks) to run.
 
 #### Parallel DAGs: monitoring and batch scoring
 
@@ -404,6 +430,55 @@ airflow dags trigger instacart_data_monitoring
 airflow dags trigger instacart_batch_scoring --conf '{"split": "test", "limit": 5000}'
 ```
 
+#### Platform notifications (SNS + Lambda + SES)
+
+`terraform/notifications.tf` deploys the Go notification Lambda
+(`notifications/`), an SNS topic `sde-airflow-dev-notifications`, SES sender
+identity `miloxrr@gmail.com`, the daily digest EventBridge rule (12:00 UTC),
+and `alarm_actions` on the four CloudWatch alarms. Airflow publishes DAG
+failure/success events to the topic via `dags/lib/notifications.py`; the
+Airflow Variable `NOTIFY_TOPIC_ARN` points at the topic
+(`scripts/set_airflow_vars.sh` sets it).
+
+```shell
+# Send the digest email now
+aws lambda invoke --region us-east-2 \
+  --function-name sde-airflow-dev-notifications \
+  --payload '{"source":"aws.events","detail-type":"Scheduled Event"}' \
+  --cli-binary-format raw-in-base64-out /tmp/notify-resp.json
+
+# Publish a test Airflow event through SNS
+aws sns publish --region us-east-2 \
+  --topic-arn "$(terraform -chdir=./terraform output -raw notifications_topic_arn)" \
+  --subject "Airflow failed: test" \
+  --message '{"source":"airflow","dag_id":"instacart_ml_pipeline","state":"failed","run_id":"manual-test"}'
+```
+
+SES is in the sandbox and `miloxrr@gmail.com` is verified for sending and
+receiving. See `notifications/README.md` for local live tests and image
+updates. The EC2 Airflow role has `sns:Publish` on the topic; push DAG changes
+and run `make ec2-airflow-deploy` to activate callbacks in the live EC2
+Airflow.
+
+#### Jira on-call alerts
+
+Failure callbacks for the ML DAGs (`instacart_ml_pipeline`,
+`instacart_batch_scoring`, `instacart_data_monitoring`, `ray_cluster_up`,
+`ray_cluster_down`) also open Jira issues through
+`apache-airflow-providers-atlassian-jira` (installed in the Airflow image via
+`containers/airflow/requirements.txt`). Configure:
+
+1. An Airflow HTTP connection named `my-jira-conn` with the Jira site URL in
+   **Host**, the Jira account email in **Login**, and an API token in
+   **Password**.
+2. Optional Airflow Variables (defaults match the values below):
+   `JIRA_CONN_ID=my-jira-conn`, `JIRA_PROJECT_ID=10001`,
+   `JIRA_ISSUE_TYPE_ID=10004`. `scripts/set_airflow_vars.sh` upserts them when
+   exported in the shell.
+
+The callback summary is `Pipeline failed: <dag_id>` and the description includes
+the failed task, logical date, run ID, and task log URL.
+
 ### Feature store (RDS + Feast)
 
 `terraform/feast.tf` provisions a dedicated **RDS Postgres** instance for Feast
@@ -411,19 +486,19 @@ and the ECS task that populates it:
 
 - **Online store** = RDS Postgres (`sde-airflow-dev-feast-pg`).
 - **Offline store** = the parquet that `preprocess.py` writes to
-  `s3://<ml-bucket>/features/instacart/offline/features.parquet`.
+`s3://<ml-bucket>/features/instacart/offline/features.parquet`.
 - `feast_repo/` holds the entity + feature-view definitions
-  (`user`, `product`, `user_product_reorder_features`), a runtime
-  `feature_store.yaml` generator, and `apply_materialize.py`.
+(`user`, `product`, `user_product_reorder_features`), a runtime
+`feature_store.yaml` generator, and `apply_materialize.py`.
 - The ML DAG runs `feast_materialize` between `preprocess` and `train`,
-  launching the `sde-airflow-dev-ml-feast` task (container `feast`).
-- The inference service (`containers/ml/serve/app.py`) can serve features
-  directly from the online store via `POST /predict_online`.
+launching the `sde-airflow-dev-ml-feast` task (container `feast`).
+- The inference service (`containers/ml/serve/worker.py`) can serve features
+directly from the online store via `POST /v1/predict_online`.
 
 Build + push the Feast image (from the repo root, alongside the others):
 
 ```shell
-make ml-push ML_IMAGE_TAG=v1      # builds training, inference, and feast images
+make ml-push ML_IMAGE_TAG=v1      # builds training, inference, and feast images (also updates :latest)
 ```
 
 Run the pipeline (which now includes materialization), or materialize alone:
@@ -436,7 +511,7 @@ Query online features through the model service:
 
 ```shell
 URL=$(terraform -chdir=./terraform output -raw ml_inference_url)
-curl -X POST "$URL/predict_online" -H 'Content-Type: application/json' \
+curl -X POST "$URL/v1/predict_online" -H 'Content-Type: application/json' \
   -d '{"entities": [{"user_id": 1, "product_id": 196}]}'
 ```
 
@@ -446,9 +521,9 @@ curl -X POST "$URL/predict_online" -H 'Content-Type: application/json' \
 view from both stores:
 
 - **Online** — the Feast RDS Postgres tables (`instacart_user_product_reorder_features`),
-  via the Feast SDK and via raw SQL.
+via the Feast SDK and via raw SQL.
 - **Offline** — the S3 parquet history, read directly with pandas and via Feast
-  point-in-time (`get_historical_features`).
+point-in-time (`get_historical_features`).
 
 The RDS is private, so the notebook reaches it through an SSH tunnel via the EC2
 instance; S3 is read directly. Run:
@@ -476,18 +551,18 @@ gRPC client -> NLB :50051 -> Go gateway (gRPC) -> Ray Serve (HTTP :8000) -> Feas
 Both containers run in one Fargate task (the gateway reaches Ray Serve on
 `localhost`) — no service discovery needed.
 
-- `containers/ray_serve/` — `serve_app.py` (Ray Serve deployment with `/predict`,
-  `/predict_online`, `/health`) + Dockerfile.
+- `containers/ray_serve/` — `serve_app.py` (Ray Serve deployment with `/v1/predict`,
+`/v1/predict_online`, `/v1/metadata`, `/health`) + Dockerfile.
 - `containers/inference_rpc/` — Go gRPC gateway: `proto/inference.proto`,
-  `main.go` (server), `client/main.go` (CLI), multi-stage Dockerfile that
-  generates the protobuf stubs.
+`main.go` (server), `client/main.go` (CLI), multi-stage Dockerfile that
+generates the protobuf stubs.
 
 Build, push, deploy:
 
 ```shell
 make infra-up                     # creates ECR repos + NLB + service (initial)
 make ml-ecr-login
-make rpc-push ML_IMAGE_TAG=v1     # builds ray_serve + inference_rpc images
+make rpc-push ML_IMAGE_TAG=v1     # builds ray_serve + inference_rpc images (also updates :latest)
 make infra-up                     # rolls the RPC service to the pushed images
 ```
 
