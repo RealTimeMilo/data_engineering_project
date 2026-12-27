@@ -19,3 +19,4 @@ airflow-provider-mlflow==1.1.0
 airflow-provider-hightouch==4.0.0
 airflow-provider-fivetran-async==2.2.0
 rudderstack-airflow-provider
+apache-airflow-providers-atlassian-jira
