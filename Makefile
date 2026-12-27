@@ -329,12 +329,11 @@ app-export-ml:
 	python3 app/export_ml.py
 
 ####################################################################################################################
-# Read-model services (order history + user profiles)
+# Read-model services (order history + product catalog + RFM + tenure)
 #
-# They read the storefront PostgreSQL database, so start the app stack first:
-#   cd app && docker compose up -d
+# They read the Instacart PostgreSQL database. Configure POSTGRES_HOST and
+# related variables in the environment or services/.env before starting.
 
-SERVICES_NETWORK ?= app_default
 
 services-build:
 	cd services && docker compose build
@@ -350,23 +349,4 @@ services-logs:
 
 # Integration tests create a throwaway `instacart_services_test` database.
 services-test:
-	cd services && PYTHONPATH=. ../app/.venv/bin/python -m pytest -q
-
-####################################################################################################################
-# ML inference endpoint catalog (no database required)
-#
-# A read-only page over services/endpoint_catalog/catalog.json.
-
-ENDPOINT_CATALOG_PORT ?= 8003
-
-catalog-run:
-	cd services && PYTHONPATH=. ../app/.venv/bin/python -m uvicorn endpoint_catalog.main:app --reload --port $(ENDPOINT_CATALOG_PORT)
-
-catalog-open:
-	@open "http://127.0.0.1:$(ENDPOINT_CATALOG_PORT)"
-
-catalog-test:
-	cd services && PYTHONPATH=. ../app/.venv/bin/python -m pytest -q endpoint_catalog/tests
-
-catalog-docker:
-	cd services && docker compose up -d --build endpoint-catalog
+	cd services && PYTHONPATH=. python3 -m pytest -q
