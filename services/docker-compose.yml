@@ -1,19 +1,12 @@
-# Standalone read-model services.
+# Standalone read-model services over the historical Instacart dataset.
 #
-# They read the same PostgreSQL database as the storefront API, so start the
-# storefront stack first (it owns the `app_default` network and the `postgres`
-# container):
-#
-#   cd app && docker compose up -d
-#   cd services && docker compose up -d --build
-#
-# Override SERVICES_NETWORK if the storefront compose project uses another name
-# (it defaults to the directory name, e.g. `app_default`).
+# Configure the PostgreSQL connection with POSTGRES_HOST / POSTGRES_PORT /
+# POSTGRES_DB / POSTGRES_USER / POSTGRES_PASSWORD (or DATABASE_URL).
 
 name: instacart-read-services
 
 x-service-env: &service-env
-  POSTGRES_HOST: postgres
+  POSTGRES_HOST: ${POSTGRES_HOST:-host.docker.internal}
   POSTGRES_PORT: 5432
   POSTGRES_DB: ${POSTGRES_DB:-instacart}
   POSTGRES_USER: ${POSTGRES_USER:-instacart}
@@ -36,42 +29,55 @@ services:
       PORT: "8001"
     ports:
       - "${ORDER_HISTORY_PORT:-8001}:8001"
-    networks:
-      - storefront
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     restart: unless-stopped
 
-  user-profile-service:
+  product-catalog-service:
     build:
       context: .
       dockerfile: Dockerfile
     image: instacart-read-services:latest
-    container_name: instacart-user-profile
+    container_name: instacart-product-catalog
     environment:
       <<: *service-env
-      SERVICE_MODULE: user_profile_service.main:app
-      PORT: "8002"
+      SERVICE_MODULE: product_catalog_service.main:app
+      PORT: "8004"
     ports:
-      - "${USER_PROFILE_PORT:-8002}:8002"
-    networks:
-      - storefront
+      - "${PRODUCT_CATALOG_PORT:-8004}:8004"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     restart: unless-stopped
 
-  endpoint-catalog:
+  rfm-service:
     build:
       context: .
       dockerfile: Dockerfile
     image: instacart-read-services:latest
-    container_name: instacart-endpoint-catalog
+    container_name: instacart-rfm
     environment:
-      SERVICE_MODULE: endpoint_catalog.main:app
-      PORT: "8003"
-      CATALOG_PATH: /srv/endpoint_catalog/catalog.json
-      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      <<: *service-env
+      SERVICE_MODULE: rfm_service.main:app
+      PORT: "8005"
     ports:
-      - "${ENDPOINT_CATALOG_PORT:-8003}:8003"
+      - "${RFM_PORT:-8005}:8005"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     restart: unless-stopped
 
-networks:
-  storefront:
-    name: ${SERVICES_NETWORK:-app_default}
-    external: true
+  tenure-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: instacart-read-services:latest
+    container_name: instacart-tenure
+    environment:
+      <<: *service-env
+      SERVICE_MODULE: tenure_service.main:app
+      PORT: "8006"
+    ports:
+      - "${TENURE_PORT:-8006}:8006"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+
