@@ -1,9 +1,10 @@
 """Order-history read service.
 
-Exposes the transaction facts used by the reorder model:
-  * order history for a user (historical Instacart + live storefront)
+Exposes the transaction facts used by the reorder model from the historical
+Instacart dataset:
+  * order history for a user
   * per-product purchase history (times bought, recency, reorder signals)
-  * a single basket by historical order id or storefront order UUID
+  * a single basket by historical order id
 """
 
 from __future__ import annotations
@@ -51,8 +52,8 @@ def _user_or_404_error(exc: ValueError) -> HTTPException:
 )
 async def list_orders(
     user_id: str = Path(..., min_length=1, max_length=128),
-    source: Literal["all", "instacart", "storefront"] = Query(
-        "all", description="Filter by transaction source"
+    source: Literal["instacart"] = Query(
+        "instacart", description="Instacart historical order source"
     ),
     limit: int = Query(20, ge=1, le=100),
     offset: int = Query(0, ge=0),
@@ -71,7 +72,7 @@ async def list_orders(
         database,
         user_id=cleaned,
         historical_user_id=historical_user_id,
-        source=None if source == "all" else source,
+        source=source,
         limit=safe_limit,
         offset=offset,
     )
@@ -137,7 +138,7 @@ async def product_history(
     "/baskets/{order_id}",
     response_model=BasketResponse,
     tags=["baskets"],
-    summary="Get one basket by historical order id or storefront UUID",
+    summary="Get one historical Instacart basket",
 )
 async def basket(
     order_id: str = Path(..., min_length=1, max_length=64),
