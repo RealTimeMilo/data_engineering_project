@@ -40,6 +40,68 @@ locals {
     "aisle_id",
   ])
 
+  # Optional second worker pinned to its own model version. The proxy routes a
+  # model version to its dedicated worker via ML_WORKER_URLS; anything not in
+  # the map falls back to the default worker.
+  ml_candidate_enabled = (
+    var.ml_candidate_model_version != "" &&
+    var.ml_candidate_model_version != var.ml_default_model_version
+  )
+
+  ml_worker_urls = merge(
+    { (var.ml_default_model_version) = "http://127.0.0.1:8001" },
+    local.ml_candidate_enabled ? {
+      (var.ml_candidate_model_version) = "http://127.0.0.1:8002"
+    } : {}
+  )
+
+  # OpenTelemetry metrics are exported over OTLP/HTTP when an endpoint is
+  # configured. Leave ml_metrics_otlp_endpoint empty to keep metrics disabled.
+  ml_metrics_environment = concat(
+    [
+      {
+        name  = "OTEL_RESOURCE_ATTRIBUTES"
+        value = "deployment.environment.name=${var.environment},service.namespace=ml-serving"
+      },
+      { name = "OTEL_EXPORTER_OTLP_PROTOCOL", value = "http/protobuf" },
+      { name = "OTEL_METRIC_EXPORT_INTERVAL", value = "60000" },
+    ],
+    var.ml_metrics_otlp_endpoint != "" ? [
+      { name = "OTEL_METRICS_EXPORTER", value = "otlp" },
+      { name = "OTEL_EXPORTER_OTLP_ENDPOINT", value = var.ml_metrics_otlp_endpoint },
+    ] : [],
+  )
+
+  ml_worker_environment = concat(
+    [
+      { name = "AWS_REGION", value = var.aws_region },
+      { name = "ML_S3_BUCKET", value = aws_s3_bucket.ml.bucket },
+      { name = "ML_MODELS_PREFIX", value = local.ml_models_prefix },
+      { name = "ML_FEATURE_COLUMNS", value = local.ml_feature_columns },
+      # Feast online store (Postgres) for /predict_online.
+      { name = "FEAST_DB_HOST", value = aws_db_instance.feast.address },
+      { name = "FEAST_DB_PORT", value = "5432" },
+      { name = "FEAST_DB_NAME", value = var.feast_db_name },
+      { name = "FEAST_DB_USER", value = var.feast_db_username },
+      { name = "FEAST_REGISTRY", value = "/tmp/feast/registry.db" },
+      { name = "FEAST_OFFLINE_PATH", value = local.feast_offline_path },
+      { name = "OTEL_SERVICE_NAME", value = "ml-inference-worker" },
+    ],
+    local.ml_metrics_environment,
+  )
+
+  ml_worker_secrets = [
+    { name = "FEAST_DB_PASSWORD", valueFrom = aws_ssm_parameter.feast_db_password.arn },
+  ]
+
+  # Grafana Cloud OTLP auth header, only when metrics export is configured.
+  ml_metrics_secrets = local.grafana_cloud_metrics_enabled ? [
+    {
+      name      = "OTEL_EXPORTER_OTLP_HEADERS"
+      valueFrom = aws_ssm_parameter.ml_metrics_otlp_headers[0].arn
+    },
+  ] : []
+
   ml_common_environment = [
     { name = "AWS_REGION", value = var.aws_region },
     { name = "ML_S3_BUCKET", value = aws_s3_bucket.ml.bucket },
@@ -415,87 +477,126 @@ resource "aws_ecs_task_definition" "ml_inference" {
   execution_role_arn       = aws_iam_role.ml_execution.arn
   task_role_arn            = aws_iam_role.ml_task.arn
 
-  container_definitions = jsonencode([
-    {
-      # Public proxy: the ALB target group still points at this container/port.
-      name      = "ml-inference"
-      image     = local.ml_serve_image
-      essential = true
-      command   = ["uvicorn", "proxy:app", "--host", "0.0.0.0", "--port", "8000"]
-      portMappings = [{
-        containerPort = 8000
-        protocol      = "tcp"
-      }]
-      environment = [
-        { name = "ML_WORKER_URL", value = "http://127.0.0.1:8001" },
-        { name = "ML_DEFAULT_MODEL_VERSION", value = var.ml_default_model_version },
-        { name = "ML_DEFAULT_EXPERIMENT", value = var.ml_default_experiment },
-        { name = "ML_EXPERIMENTS", value = var.ml_experiments },
-      ]
-      dependsOn = [{
-        containerName = "ml-worker"
-        condition     = "START"
-      }]
-      healthCheck = {
-        command     = ["CMD-SHELL", "curl -f http://localhost:8000/health || exit 1"]
-        interval    = 30
-        timeout     = 5
-        retries     = 5
-        startPeriod = 30
-      }
-      logConfiguration = {
-        logDriver = "awslogs"
-        options = {
-          "awslogs-group"         = aws_cloudwatch_log_group.ml["inference"].name
-          "awslogs-region"        = var.aws_region
-          "awslogs-stream-prefix" = "ecs/inference"
+  depends_on = [
+    aws_iam_role_policy.ml_execution_secrets,
+    aws_iam_role_policy.ml_execution_metrics_secrets,
+  ]
+
+  container_definitions = jsonencode(concat(
+    [
+      merge(
+        {
+          # Public proxy: the ALB target group still points at this container/port.
+          name      = "ml-inference"
+          image     = local.ml_serve_image
+          essential = true
+          command   = ["uvicorn", "proxy:app", "--host", "0.0.0.0", "--port", "8000"]
+          portMappings = [{
+            containerPort = 8000
+            protocol      = "tcp"
+          }]
+          environment = concat(
+            [
+              { name = "ML_WORKER_URL", value = "http://127.0.0.1:8001" },
+              { name = "ML_WORKER_URLS", value = jsonencode(local.ml_worker_urls) },
+              { name = "ML_DEFAULT_MODEL_VERSION", value = var.ml_default_model_version },
+              { name = "ML_DEFAULT_EXPERIMENT", value = var.ml_default_experiment },
+              { name = "ML_EXPERIMENTS", value = var.ml_experiments },
+              { name = "OTEL_SERVICE_NAME", value = "ml-inference-proxy" },
+            ],
+            local.ml_metrics_environment,
+          )
+          dependsOn = concat(
+            [{ containerName = "ml-worker", condition = "START" }],
+            local.ml_candidate_enabled ? [
+              { containerName = "ml-worker-candidate", condition = "START" }
+            ] : []
+          )
+          healthCheck = {
+            command     = ["CMD-SHELL", "curl -f http://localhost:8000/health || exit 1"]
+            interval    = 30
+            timeout     = 5
+            retries     = 5
+            startPeriod = 30
+          }
+          logConfiguration = {
+            logDriver = "awslogs"
+            options = {
+              "awslogs-group"         = aws_cloudwatch_log_group.ml["inference"].name
+              "awslogs-region"        = var.aws_region
+              "awslogs-stream-prefix" = "ecs/inference"
+            }
+          }
+        },
+        length(local.ml_metrics_secrets) > 0 ? { secrets = local.ml_metrics_secrets } : {},
+      ),
+      {
+        # Default internal worker: owns model loading, Feast retrieval, inference.
+        name      = "ml-worker"
+        image     = local.ml_serve_image
+        essential = true
+        command   = ["uvicorn", "worker:app", "--host", "0.0.0.0", "--port", "8001"]
+        portMappings = [{
+          containerPort = 8001
+          protocol      = "tcp"
+        }]
+        environment = concat(
+          local.ml_worker_environment,
+          [{ name = "ML_MODEL_VERSION", value = var.ml_default_model_version }]
+        )
+        secrets = concat(local.ml_worker_secrets, local.ml_metrics_secrets)
+        healthCheck = {
+          command     = ["CMD-SHELL", "curl -f http://localhost:8001/health || exit 1"]
+          interval    = 30
+          timeout     = 5
+          retries     = 5
+          startPeriod = 60
+        }
+        logConfiguration = {
+          logDriver = "awslogs"
+          options = {
+            "awslogs-group"         = aws_cloudwatch_log_group.ml["inference-worker"].name
+            "awslogs-region"        = var.aws_region
+            "awslogs-stream-prefix" = "ecs/inference-worker"
+          }
         }
       }
-    },
-    {
-      # Internal worker: owns model loading, Feast retrieval, and inference.
-      name      = "ml-worker"
-      image     = local.ml_serve_image
-      essential = true
-      command   = ["uvicorn", "worker:app", "--host", "0.0.0.0", "--port", "8001"]
-      portMappings = [{
-        containerPort = 8001
-        protocol      = "tcp"
-      }]
-      environment = [
-        { name = "AWS_REGION", value = var.aws_region },
-        { name = "ML_S3_BUCKET", value = aws_s3_bucket.ml.bucket },
-        { name = "ML_MODELS_PREFIX", value = local.ml_models_prefix },
-        { name = "ML_FEATURE_COLUMNS", value = local.ml_feature_columns },
-        { name = "ML_MODEL_VERSION", value = var.ml_default_model_version },
-        # Feast online store (Postgres) for /predict_online.
-        { name = "FEAST_DB_HOST", value = aws_db_instance.feast.address },
-        { name = "FEAST_DB_PORT", value = "5432" },
-        { name = "FEAST_DB_NAME", value = var.feast_db_name },
-        { name = "FEAST_DB_USER", value = var.feast_db_username },
-        { name = "FEAST_REGISTRY", value = "/tmp/feast/registry.db" },
-        { name = "FEAST_OFFLINE_PATH", value = local.feast_offline_path },
-      ]
-      secrets = [
-        { name = "FEAST_DB_PASSWORD", valueFrom = aws_ssm_parameter.feast_db_password.arn },
-      ]
-      healthCheck = {
-        command     = ["CMD-SHELL", "curl -f http://localhost:8001/health || exit 1"]
-        interval    = 30
-        timeout     = 5
-        retries     = 5
-        startPeriod = 60
-      }
-      logConfiguration = {
-        logDriver = "awslogs"
-        options = {
-          "awslogs-group"         = aws_cloudwatch_log_group.ml["inference-worker"].name
-          "awslogs-region"        = var.aws_region
-          "awslogs-stream-prefix" = "ecs/inference-worker"
+    ],
+    local.ml_candidate_enabled ? [
+      {
+        # Second worker pinned to its own model version (ML_WORKER_URLS routes
+        # that version here; the proxy remains the only public container).
+        name      = "ml-worker-candidate"
+        image     = local.ml_serve_image
+        essential = true
+        command   = ["uvicorn", "worker:app", "--host", "0.0.0.0", "--port", "8002"]
+        portMappings = [{
+          containerPort = 8002
+          protocol      = "tcp"
+        }]
+        environment = concat(
+          local.ml_worker_environment,
+          [{ name = "ML_MODEL_VERSION", value = var.ml_candidate_model_version }]
+        )
+        secrets = concat(local.ml_worker_secrets, local.ml_metrics_secrets)
+        healthCheck = {
+          command     = ["CMD-SHELL", "curl -f http://localhost:8002/health || exit 1"]
+          interval    = 30
+          timeout     = 5
+          retries     = 5
+          startPeriod = 60
+        }
+        logConfiguration = {
+          logDriver = "awslogs"
+          options = {
+            "awslogs-group"         = aws_cloudwatch_log_group.ml["inference-worker"].name
+            "awslogs-region"        = var.aws_region
+            "awslogs-stream-prefix" = "ecs/inference-worker-candidate"
+          }
         }
       }
-    }
-  ])
+    ] : []
+  ))
 
   tags = local.ml_tags
 }
@@ -531,6 +632,27 @@ resource "aws_lb_listener" "ml_inference" {
   default_action {
     type             = "forward"
     target_group_arn = aws_lb_target_group.ml_inference.arn
+  }
+
+  tags = local.ml_tags
+}
+
+# Route the dedicated ML hostname on the shared HTTPS listener to the
+# inference target group. Airflow remains the listener's default action.
+resource "aws_lb_listener_rule" "ml_inference_https" {
+  count        = local.ml_api_tls_enabled ? 1 : 0
+  listener_arn = aws_lb_listener.https[0].arn
+  priority     = 10
+
+  action {
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.ml_inference.arn
+  }
+
+  condition {
+    host_header {
+      values = [var.ml_api_domain_name]
+    }
   }
 
   tags = local.ml_tags
