@@ -18,6 +18,11 @@ from datetime import datetime, timedelta
 from airflow import DAG
 from airflow.models import Variable
 from airflow.providers.amazon.aws.operators.ecs import EcsRunTaskOperator
+from airflow.providers.atlassian.jira.notifications.jira import (
+    send_jira_notification,
+)
+
+from lib.notifications import notify_failure, notify_success
 
 AWS_CONN_ID = Variable.get("ML_AWS_CONN_ID", default_var=None)
 CLUSTER = Variable.get("ML_ECS_CLUSTER", default_var="sde-airflow-dev-ml")
@@ -82,6 +87,7 @@ def ml_task(
     return EcsRunTaskOperator(
         task_id=task_id,
         aws_conn_id=AWS_CONN_ID,
+        region_name=AWS_REGION,
         cluster=CLUSTER,
         task_definition=TASK_DEFS[step],
         launch_type="FARGATE",
@@ -113,6 +119,8 @@ with DAG(
     start_date=datetime(2026, 1, 1),
     catchup=False,
     max_active_runs=1,
+    on_failure_callback=notify_failure,
+    on_success_callback=notify_success,
     tags=["ml", "instacart", "scoring", "ecs"],
     params={
         "split": "test",
