@@ -13,10 +13,10 @@ serve several versions and the proxy can run experiments between them without a
 model registry.
 
 Endpoints (internal):
-  GET  /health          -> worker/model/Feast readiness
-  GET  /metadata        -> model + feature metadata
-  POST /predict         -> raw feature instances
-  POST /predict_online  -> (user_id, product_id) pairs with Feast lookup
+  GET  /health               -> worker/model/Feast readiness
+  GET  /v1/metadata          -> model + feature metadata
+  POST /v1/predict           -> raw feature instances
+  POST /v1/predict_online    -> (user_id, product_id) pairs with Feast lookup
 """
 
 from __future__ import annotations
@@ -28,6 +28,7 @@ import re
 import sys
 import tempfile
 import threading
+import time
 from collections import OrderedDict
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -36,12 +37,20 @@ from typing import Any
 
 import boto3
 import pandas as pd
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Response
 
+import otel_metrics
 from mltrain.serving import load_predictor
 from schemas import OnlineRequest, PredictRequest, PredictResponse
 
 logger = logging.getLogger("ml-worker")
+if not logger.handlers:
+    _handler = logging.StreamHandler()
+    _handler.setFormatter(
+        logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s")
+    )
+    logger.addHandler(_handler)
+logger.setLevel(os.getenv("ML_LOG_LEVEL", "INFO").upper())
 
 AWS_REGION = os.getenv("AWS_REGION", "us-east-2")
 S3_BUCKET = os.environ["ML_S3_BUCKET"]
@@ -194,9 +203,29 @@ def _get_bundle(version: str) -> ModelBundle:
         cached = _CACHE.get(version)
         if cached is not None:
             _CACHE.move_to_end(version)
+            otel_metrics.record_model_cache_lookup(
+                model_version=version, hit=True
+            )
             return cached
+        otel_metrics.record_model_cache_lookup(model_version=version, hit=False)
 
-    bundle = _download_bundle(version)
+    load_start = time.perf_counter()
+    try:
+        bundle = _download_bundle(version)
+    except Exception as exc:
+        otel_metrics.record_model_load(
+            model_version=version,
+            duration_ms=(time.perf_counter() - load_start) * 1000,
+            outcome="error",
+            error_type=type(exc).__name__,
+        )
+        raise
+    otel_metrics.record_model_load(
+        model_version=version,
+        duration_ms=(time.perf_counter() - load_start) * 1000,
+        outcome="success",
+        framework=bundle.framework,
+    )
 
     with _CACHE_LOCK:
         _CACHE[version] = bundle
@@ -238,7 +267,7 @@ def _init_feast() -> None:
         _state["feast"] = store
         _state["feast_error"] = None
         logger.info("Feast online store ready")
-    except Exception as exc:  # noqa: BLE001 - raw /predict still works
+    except Exception as exc:  # noqa: BLE001 - raw /v1/predict still works
         _state["feast"] = None
         _state["feast_error"] = f"{type(exc).__name__}: {exc}"
         logger.warning("Feast init failed: %s", exc)
@@ -246,21 +275,162 @@ def _init_feast() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    metrics_status = otel_metrics.configure_metrics(
+        "ml-inference-worker", "worker"
+    )
+    logger.info("Worker metrics=%s", metrics_status)
     try:
-        _get_bundle(DEFAULT_MODEL_VERSION)
-        _state["startup_model_error"] = None
-    except Exception as exc:  # noqa: BLE001 - model may not exist yet
-        _state["startup_model_error"] = f"{type(exc).__name__}: {exc}"
-        logger.warning(
-            "Default model %s not loaded at startup: %s",
-            DEFAULT_MODEL_VERSION,
-            exc,
+        try:
+            _get_bundle(DEFAULT_MODEL_VERSION)
+            _state["startup_model_error"] = None
+        except Exception as exc:  # noqa: BLE001 - model may not exist yet
+            _state["startup_model_error"] = f"{type(exc).__name__}: {exc}"
+            logger.warning(
+                "Default model %s not loaded at startup: %s",
+                DEFAULT_MODEL_VERSION,
+                exc,
+            )
+        _init_feast()
+        yield
+    finally:
+        otel_metrics.shutdown_metrics()
+
+
+app = FastAPI(title="instacart-reorder-worker", version="1.0.0", lifespan=lifespan)
+
+_KNOWN_ROUTES = frozenset(
+    {
+        "/health",
+        "/v1/metadata",
+        "/v1/predict",
+        "/v1/predict_online",
+    }
+)
+
+
+def _route_template(request: Request) -> str:
+    route = request.scope.get("route")
+    path = getattr(route, "path", None)
+    if path:
+        return str(path)
+    raw_path = request.url.path
+    return raw_path if raw_path in _KNOWN_ROUTES else "unmatched"
+
+
+@app.middleware("http")
+async def add_process_time_header(request: Request, call_next: Any) -> Response:
+    start_time = time.perf_counter()
+    response: Response | None = None
+    status_code = 500
+    error_type = ""
+    try:
+        response = await call_next(request)
+        status_code = response.status_code
+    except Exception as exc:
+        error_type = type(exc).__name__
+        raise
+    finally:
+        process_time_ms = (time.perf_counter() - start_time) * 1000
+        if response is not None:
+            response.headers["X-Process-Time-Ms"] = f"{process_time_ms:.2f}"
+        otel_metrics.record_worker_request(
+            route=_route_template(request),
+            method=request.method,
+            status_code=status_code,
+            duration_ms=process_time_ms,
+            model_version=getattr(request.state, "model_version", ""),
+            framework=getattr(request.state, "framework", ""),
+            error_type=error_type
+            or getattr(request.state, "error_type", ""),
         )
-    _init_feast()
-    yield
+    assert response is not None
+    return response
 
 
-app = FastAPI(title="instacart-reorder-worker", lifespan=lifespan)
+def _elapsed_ms(start: float) -> float:
+    return (time.perf_counter() - start) * 1000
+
+
+def _set_stage_headers(
+    response: Response,
+    preprocess_ms: float,
+    inference_ms: float,
+    postprocess_ms: float,
+) -> None:
+    response.headers["X-Preprocess-Time-Ms"] = f"{preprocess_ms:.2f}"
+    response.headers["X-Inference-Time-Ms"] = f"{inference_ms:.2f}"
+    response.headers["X-Postprocess-Time-Ms"] = f"{postprocess_ms:.2f}"
+
+
+def _log_inference_summary(
+    *,
+    route: str,
+    status_code: int,
+    total_ms: float,
+    preprocess_ms: float,
+    inference_ms: float,
+    postprocess_ms: float,
+) -> None:
+    logger.info(
+        "inference_summary route=%s status_code=%s total_ms=%.2f "
+        "preprocess_ms=%.2f inference_ms=%.2f postprocess_ms=%.2f",
+        route,
+        status_code,
+        total_ms,
+        preprocess_ms,
+        inference_ms,
+        postprocess_ms,
+    )
+
+
+def _metric_version(request: Request) -> str:
+    raw = (
+        request.headers.get("x-model-version")
+        or request.query_params.get("model_version")
+        or DEFAULT_MODEL_VERSION
+    )
+    value = str(raw).strip()
+    return value if _VERSION_RE.match(value) else "invalid"
+
+
+def _observe_inference(
+    request: Request,
+    *,
+    route: str,
+    status_code: int,
+    model_version: str,
+    framework: str,
+    num_items: int,
+    total_ms: float,
+    preprocess_ms: float,
+    inference_ms: float,
+    postprocess_ms: float,
+    probability_mean: float | None = None,
+    error_type: str = "",
+) -> None:
+    _log_inference_summary(
+        route=route,
+        status_code=status_code,
+        total_ms=total_ms,
+        preprocess_ms=preprocess_ms,
+        inference_ms=inference_ms,
+        postprocess_ms=postprocess_ms,
+    )
+    otel_metrics.record_inference(
+        route=route,
+        status_code=status_code,
+        model_version=model_version,
+        framework=framework,
+        experiment=request.headers.get("x-experiment", ""),
+        variant=request.headers.get("x-experiment-variant", ""),
+        num_items=num_items,
+        total_ms=total_ms,
+        preprocess_ms=preprocess_ms,
+        inference_ms=inference_ms,
+        postprocess_ms=postprocess_ms,
+        probability_mean=probability_mean,
+        error_type=error_type,
+    )
 
 
 @app.get("/health")
@@ -279,10 +449,12 @@ def health() -> dict:
     }
 
 
-@app.get("/metadata")
+@app.get("/v1/metadata")
 def metadata(request: Request, model_version: str | None = None) -> dict:
     version = _requested_version(request, model_version)
     bundle = _bundle_or_503(version)
+    request.state.model_version = bundle.version
+    request.state.framework = bundle.framework
     return {
         "model": bundle.source,
         "model_version": bundle.version,
@@ -293,59 +465,286 @@ def metadata(request: Request, model_version: str | None = None) -> dict:
     }
 
 
-@app.post("/predict", response_model=PredictResponse)
-def predict(request: Request, body: PredictRequest) -> PredictResponse:
-    if not body.instances:
-        raise HTTPException(status_code=400, detail="No instances provided")
+def _run_predict(
+    request: Request,
+    body: PredictRequest,
+    response: Response,
+    route: str,
+) -> PredictResponse:
+    request_start = time.perf_counter()
+    stage = "preprocess"
+    stage_start = request_start
+    preprocess_ms = inference_ms = postprocess_ms = 0.0
+    metric_version = _metric_version(request)
+    request.state.model_version = metric_version
+    framework = ""
+    num_items = len(body.instances)
+    probability_mean: float | None = None
 
-    version = _requested_version(request)
-    bundle = _bundle_or_503(version)
-    frame = pd.DataFrame(body.instances)
-    missing = [c for c in bundle.feature_columns if c not in frame.columns]
-    if missing:
-        raise HTTPException(
-            status_code=422,
-            detail=f"Missing feature columns: {missing}",
+    try:
+        if not body.instances:
+            raise HTTPException(status_code=400, detail="No instances provided")
+
+        version = _requested_version(request)
+        metric_version = version
+        request.state.model_version = version
+        bundle = _bundle_or_503(version)
+        framework = bundle.framework
+        request.state.framework = framework
+        frame = pd.DataFrame(body.instances)
+        missing = [c for c in bundle.feature_columns if c not in frame.columns]
+        if missing:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Missing feature columns: {missing}",
+            )
+        preprocess_ms = _elapsed_ms(stage_start)
+
+        stage = "inference"
+        stage_start = time.perf_counter()
+        probabilities = bundle.loaded.predict_proba(
+            frame[bundle.feature_columns]
+        ).tolist()
+        if probabilities:
+            probability_mean = float(
+                sum(probabilities) / len(probabilities)
+            )
+        inference_ms = _elapsed_ms(stage_start)
+
+        stage = "postprocess"
+        stage_start = time.perf_counter()
+        result = PredictResponse(
+            probabilities=probabilities,
+            model=bundle.source,
+            model_version=bundle.version,
         )
+        postprocess_ms = _elapsed_ms(stage_start)
 
-    proba = bundle.loaded.predict_proba(frame[bundle.feature_columns]).tolist()
-    return PredictResponse(
-        probabilities=proba,
-        model=bundle.source,
-        model_version=bundle.version,
-    )
-
-
-@app.post("/predict_online", response_model=PredictResponse)
-def predict_online(request: Request, body: OnlineRequest) -> PredictResponse:
-    if not body.entities:
-        raise HTTPException(status_code=400, detail="No entities provided")
-    if _state["feast"] is None:
-        raise HTTPException(
-            status_code=503,
-            detail=f"Feast online store unavailable: {_state['feast_error']}",
+        _set_stage_headers(response, preprocess_ms, inference_ms, postprocess_ms)
+        _observe_inference(
+            request,
+            route=route,
+            status_code=200,
+            model_version=metric_version,
+            framework=framework,
+            num_items=num_items,
+            total_ms=_elapsed_ms(request_start),
+            preprocess_ms=preprocess_ms,
+            inference_ms=inference_ms,
+            postprocess_ms=postprocess_ms,
+            probability_mean=probability_mean,
         )
-
-    version = _requested_version(request)
-    bundle = _bundle_or_503(version)
-    feature_refs = [f"{FEATURE_VIEW}:{c}" for c in bundle.feature_columns]
-    rows = _state["feast"].get_online_features(
-        features=feature_refs,
-        entity_rows=body.entities,
-    ).to_dict()
-
-    frame = pd.DataFrame(
-        {column: rows.get(column, []) for column in bundle.feature_columns}
-    )
-    if frame.empty or frame.isnull().any(axis=None):
-        raise HTTPException(
-            status_code=404,
-            detail="No online features for those entities",
+        return result
+    except HTTPException as exc:
+        elapsed = _elapsed_ms(stage_start)
+        if stage == "preprocess":
+            preprocess_ms = elapsed
+        elif stage == "inference":
+            inference_ms = elapsed
+        else:
+            postprocess_ms = elapsed
+        error_type = type(exc).__name__
+        request.state.error_type = error_type
+        _observe_inference(
+            request,
+            route=route,
+            status_code=exc.status_code,
+            model_version=metric_version,
+            framework=framework,
+            num_items=num_items,
+            total_ms=_elapsed_ms(request_start),
+            preprocess_ms=preprocess_ms,
+            inference_ms=inference_ms,
+            postprocess_ms=postprocess_ms,
+            error_type=error_type,
         )
+        raise
+    except Exception as exc:
+        elapsed = _elapsed_ms(stage_start)
+        if stage == "preprocess":
+            preprocess_ms = elapsed
+        elif stage == "inference":
+            inference_ms = elapsed
+        else:
+            postprocess_ms = elapsed
+        error_type = type(exc).__name__
+        request.state.error_type = error_type
+        _observe_inference(
+            request,
+            route=route,
+            status_code=500,
+            model_version=metric_version,
+            framework=framework,
+            num_items=num_items,
+            total_ms=_elapsed_ms(request_start),
+            preprocess_ms=preprocess_ms,
+            inference_ms=inference_ms,
+            postprocess_ms=postprocess_ms,
+            error_type=error_type,
+        )
+        raise
 
-    proba = bundle.loaded.predict_proba(frame[bundle.feature_columns]).tolist()
-    return PredictResponse(
-        probabilities=proba,
-        model=bundle.source,
-        model_version=bundle.version,
-    )
+
+def _run_predict_online(
+    request: Request,
+    body: OnlineRequest,
+    response: Response,
+    route: str,
+) -> PredictResponse:
+    request_start = time.perf_counter()
+    stage = "preprocess"
+    stage_start = request_start
+    preprocess_ms = inference_ms = postprocess_ms = 0.0
+    metric_version = _metric_version(request)
+    request.state.model_version = metric_version
+    framework = ""
+    num_items = len(body.entities)
+    probability_mean: float | None = None
+
+    try:
+        if not body.entities:
+            raise HTTPException(status_code=400, detail="No entities provided")
+        if _state["feast"] is None:
+            raise HTTPException(
+                status_code=503,
+                detail=f"Feast online store unavailable: {_state['feast_error']}",
+            )
+
+        version = _requested_version(request)
+        metric_version = version
+        request.state.model_version = version
+        bundle = _bundle_or_503(version)
+        framework = bundle.framework
+        request.state.framework = framework
+        feature_refs = [f"{FEATURE_VIEW}:{c}" for c in bundle.feature_columns]
+        feast_start = time.perf_counter()
+        try:
+            online_features = _state["feast"].get_online_features(
+                features=feature_refs,
+                entity_rows=body.entities,
+            )
+        except Exception as exc:
+            otel_metrics.record_feast_lookup(
+                duration_ms=_elapsed_ms(feast_start),
+                outcome="error",
+                error_type=type(exc).__name__,
+            )
+            raise
+        else:
+            otel_metrics.record_feast_lookup(
+                duration_ms=_elapsed_ms(feast_start),
+                outcome="success",
+            )
+        rows = online_features.to_dict()
+
+        frame = pd.DataFrame(
+            {column: rows.get(column, []) for column in bundle.feature_columns}
+        )
+        if frame.empty or frame.isnull().any(axis=None):
+            raise HTTPException(
+                status_code=404,
+                detail="No online features for those entities",
+            )
+        preprocess_ms = _elapsed_ms(stage_start)
+
+        stage = "inference"
+        stage_start = time.perf_counter()
+        probabilities = bundle.loaded.predict_proba(
+            frame[bundle.feature_columns]
+        ).tolist()
+        if probabilities:
+            probability_mean = float(
+                sum(probabilities) / len(probabilities)
+            )
+        inference_ms = _elapsed_ms(stage_start)
+
+        stage = "postprocess"
+        stage_start = time.perf_counter()
+        result = PredictResponse(
+            probabilities=probabilities,
+            model=bundle.source,
+            model_version=bundle.version,
+        )
+        postprocess_ms = _elapsed_ms(stage_start)
+
+        _set_stage_headers(response, preprocess_ms, inference_ms, postprocess_ms)
+        _observe_inference(
+            request,
+            route=route,
+            status_code=200,
+            model_version=metric_version,
+            framework=framework,
+            num_items=num_items,
+            total_ms=_elapsed_ms(request_start),
+            preprocess_ms=preprocess_ms,
+            inference_ms=inference_ms,
+            postprocess_ms=postprocess_ms,
+            probability_mean=probability_mean,
+        )
+        return result
+    except HTTPException as exc:
+        elapsed = _elapsed_ms(stage_start)
+        if stage == "preprocess":
+            preprocess_ms = elapsed
+        elif stage == "inference":
+            inference_ms = elapsed
+        else:
+            postprocess_ms = elapsed
+        error_type = type(exc).__name__
+        request.state.error_type = error_type
+        _observe_inference(
+            request,
+            route=route,
+            status_code=exc.status_code,
+            model_version=metric_version,
+            framework=framework,
+            num_items=num_items,
+            total_ms=_elapsed_ms(request_start),
+            preprocess_ms=preprocess_ms,
+            inference_ms=inference_ms,
+            postprocess_ms=postprocess_ms,
+            error_type=error_type,
+        )
+        raise
+    except Exception as exc:
+        elapsed = _elapsed_ms(stage_start)
+        if stage == "preprocess":
+            preprocess_ms = elapsed
+        elif stage == "inference":
+            inference_ms = elapsed
+        else:
+            postprocess_ms = elapsed
+        error_type = type(exc).__name__
+        request.state.error_type = error_type
+        _observe_inference(
+            request,
+            route=route,
+            status_code=500,
+            model_version=metric_version,
+            framework=framework,
+            num_items=num_items,
+            total_ms=_elapsed_ms(request_start),
+            preprocess_ms=preprocess_ms,
+            inference_ms=inference_ms,
+            postprocess_ms=postprocess_ms,
+            error_type=error_type,
+        )
+        raise
+
+
+@app.post("/v1/predict", response_model=PredictResponse)
+def predict_v1(
+    request: Request,
+    body: PredictRequest,
+    response: Response,
+) -> PredictResponse:
+    return _run_predict(request, body, response, "/v1/predict")
+
+
+@app.post("/v1/predict_online", response_model=PredictResponse)
+def predict_online_v1(
+    request: Request,
+    body: OnlineRequest,
+    response: Response,
+) -> PredictResponse:
+    return _run_predict_online(request, body, response, "/v1/predict_online")
