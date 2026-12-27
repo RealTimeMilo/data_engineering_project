@@ -12,8 +12,9 @@ WORKDIR /srv
 COPY pyproject.toml ./
 COPY shared ./shared
 COPY order_history_service ./order_history_service
-COPY user_profile_service ./user_profile_service
-COPY endpoint_catalog ./endpoint_catalog
+COPY product_catalog_service ./product_catalog_service
+COPY rfm_service ./rfm_service
+COPY tenure_service ./tenure_service
 RUN pip install --no-cache-dir .
 
 EXPOSE 8000
