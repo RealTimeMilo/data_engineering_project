@@ -10,7 +10,7 @@ WORKDIR /app
 COPY containers/ml/serve/requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir -r /app/requirements.txt
 
-COPY containers/ml/serve/app.py containers/ml/serve/proxy.py containers/ml/serve/worker.py containers/ml/serve/schemas.py /app/
+COPY containers/ml/serve/app.py containers/ml/serve/proxy.py containers/ml/serve/worker.py containers/ml/serve/schemas.py containers/ml/serve/otel_metrics.py /app/
 COPY containers/ml/mltrain /app/mltrain
 COPY feast_repo /app/feature_repo
 
