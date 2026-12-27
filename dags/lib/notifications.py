@@ -1,8 +1,12 @@
-"""Publish Airflow lifecycle events to the platform notifications SNS topic.
+"""Publish Airflow lifecycle events to the notifications SNS topic and Jira.
 
-The Go Lambda subscribed to the topic renders the event and sends the email
-through SES. Set the Airflow Variable ``NOTIFY_TOPIC_ARN`` (or env var of the
-same name) to enable publishing. If it is unset, callbacks are a no-op.
+Failure callbacks publish to SNS (email via the notifications Lambda) and open
+a Jira issue for on-call triage. Jira alerts use the Airflow HTTP connection
+``JIRA_CONN_ID`` (default ``my-jira-conn``) and the project/issue-type IDs
+from ``JIRA_PROJECT_ID`` / ``JIRA_ISSUE_TYPE_ID``. Set the Airflow Variable
+``NOTIFY_TOPIC_ARN`` (or env var of the same name) to enable SNS publishing;
+if it is unset, SNS publishing is a no-op. Jira failures are logged without
+changing the DAG run result.
 """
 
 from __future__ import annotations
@@ -90,9 +94,98 @@ def _publish(state: str, context: dict) -> None:
         logger.exception("failed to publish Airflow %s notification", state)
 
 
+def _setting(name: str, default: str) -> str:
+    return (
+        os.getenv(name, "")
+        or Variable.get(name, default_var=default)
+        or ""
+    ).strip()
+
+
+def _int_setting(name: str, default: int) -> int:
+    raw = _setting(name, str(default))
+    try:
+        return int(raw)
+    except ValueError:
+        logger.warning("Invalid integer for %s=%r; using %s", name, raw, default)
+        return default
+
+
+def notify_jira_failure(context=None, **kwargs) -> None:
+    """Open a Jira issue when a DAG run fails.
+
+    Configured through Airflow Variables (or matching environment variables):
+    ``JIRA_CONN_ID``, ``JIRA_PROJECT_ID``, ``JIRA_ISSUE_TYPE_ID``. Notification
+    failures are logged and never change the DAG run result.
+    """
+    ctx = context or kwargs
+    dag = ctx.get("dag")
+    dag_run = ctx.get("dag_run")
+    ti = ctx.get("task_instance")
+
+    dag_id = (
+        _attr(dag, "dag_id")
+        or _attr(dag_run, "dag_id")
+        or ctx.get("dag_id", "")
+    )
+    task_id = _attr(ti, "task_id") if ti is not None else ""
+    run_id = _attr(dag_run, "run_id") or ctx.get("run_id", "")
+    log_url = _attr(ti, "log_url") if ti is not None else ""
+    logical_date = ctx.get("logical_date") or _attr(
+        dag_run, "logical_date"
+    )
+    if logical_date is not None and hasattr(logical_date, "isoformat"):
+        logical_date = logical_date.isoformat()
+    elif logical_date is not None:
+        logical_date = str(logical_date)
+    ds = ctx.get("ds") or logical_date or "unknown"
+
+    jira_conn_id = _setting("JIRA_CONN_ID", "my-jira-conn")
+    project_id = _int_setting("JIRA_PROJECT_ID", 10001)
+    issue_type_id = _int_setting("JIRA_ISSUE_TYPE_ID", 10004)
+
+    summary = f"Pipeline failed: {dag_id}"
+    description = (
+        f"Task {task_id} failed on {ds}.\n"
+        f"DAG: {dag_id}\n"
+        f"Run ID: {run_id}\n"
+        f"Logical date: {logical_date or 'unknown'}\n"
+        f"Log URL: {log_url}"
+    )
+
+    try:
+        # Imported lazily so DAG parsing still succeeds if the optional provider
+        # is not installed in a local development environment.
+        from airflow.providers.atlassian.jira.notifications.jira import (
+            send_jira_notification,
+        )
+
+        alert_jsm = send_jira_notification(
+            jira_conn_id=jira_conn_id,
+            summary=summary,
+            description=description,
+            project_id=project_id,
+            issue_type_id=issue_type_id,
+        )
+        alert_jsm.notify(ctx)
+        logger.info(
+            "opened Jira alert for failed DAG %s (%s) in project %s",
+            dag_id,
+            run_id,
+            project_id,
+        )
+    except Exception:  # noqa: BLE001
+        # On-call integration failures must not mask the DAG failure.
+        logger.exception(
+            "failed to open Jira alert for DAG %s (%s)", dag_id, run_id
+        )
+
+
 def notify_failure(context=None, **kwargs) -> None:
-    """DAG/task failure callback."""
-    _publish("failed", context or kwargs)
+    """DAG/task failure callback (SNS email + Jira on-call alert)."""
+    ctx = context or kwargs
+    _publish("failed", ctx)
+    notify_jira_failure(ctx)
 
 
 def notify_success(context=None, **kwargs) -> None:
