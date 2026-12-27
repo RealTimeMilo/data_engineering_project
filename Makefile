@@ -174,25 +174,37 @@ ml-build:
 	docker build --platform linux/amd64 -f containers/ml/serve/Dockerfile -t $$(terraform -chdir=./terraform output -raw ml_inference_ecr_repository_url):$(ML_IMAGE_TAG) .
 	docker build --platform linux/amd64 -f containers/feast/Dockerfile -t $$(terraform -chdir=./terraform output -raw feast_image_repository_url):$(ML_IMAGE_TAG) .
 
-ml-push: ml-build
-	docker push $$(terraform -chdir=./terraform output -raw ml_ecr_repository_url):$(ML_IMAGE_TAG)
-	docker push $$(terraform -chdir=./terraform output -raw ml_inference_ecr_repository_url):$(ML_IMAGE_TAG)
-	docker push $$(terraform -chdir=./terraform output -raw feast_image_repository_url):$(ML_IMAGE_TAG)
+ml-push: ml-ecr-login ml-build
+	@set -e; \
+	for repo in \
+	  $$(terraform -chdir=./terraform output -raw ml_ecr_repository_url) \
+	  $$(terraform -chdir=./terraform output -raw ml_inference_ecr_repository_url) \
+	  $$(terraform -chdir=./terraform output -raw feast_image_repository_url); do \
+	  echo "Pushing $$repo:$(ML_IMAGE_TAG)"; \
+	  docker push $$repo:$(ML_IMAGE_TAG); \
+	  if [ "$(ML_IMAGE_TAG)" != "latest" ]; then \
+	    echo "Updating $$repo:latest -> $(ML_IMAGE_TAG)"; \
+	    docker tag $$repo:$(ML_IMAGE_TAG) $$repo:latest; \
+	    docker push $$repo:latest; \
+	  fi; \
+	done
+
+# Shared Ray cluster is on-demand (desired_count 0). The training DAG scales
+# it up/down automatically; use these for manual runs or the dashboard.
+ray-up:
+	bash scripts/ray_services.sh up
+
+ray-down:
+	bash scripts/ray_services.sh down
+
+# Show the shared Ray head/worker services and their rollout state.
+ray-cluster-status:
+	@bash scripts/ray_services.sh status
 
 # Port-forward the shared Ray dashboard from the Ray head task.
 # Pass arguments through, e.g. `make ray-dashboard RAY_DASHBOARD_ARGS="--open"`.
 ray-dashboard:
 	scripts/ray_dashboard.sh $(RAY_DASHBOARD_ARGS)
-
-# Show the shared Ray head/worker services and their rollout state.
-ray-cluster-status:
-	@CLUSTER=$$(terraform -chdir=./terraform output -raw ml_ecs_cluster_name); \
-	HEAD=$$(terraform -chdir=./terraform output -raw ray_head_service_name); \
-	WORKER=$$(terraform -chdir=./terraform output -raw ray_worker_service_name); \
-	aws ecs describe-services --region $(ML_AWS_REGION) --cluster "$$CLUSTER" \
-	  --services "$$HEAD" "$$WORKER" \
-	  --query 'services[].{name:serviceName,desired:desiredCount,running:runningCount,pending:pendingCount,rollout:deployments[0].rolloutState}' \
-	  --output table
 
 # One-off task: create the ml_analytics schema + writer/read-only roles.
 # Safe to re-run (idempotent); also resets role passwords from SSM.
@@ -232,9 +244,45 @@ rpc-build:
 	docker build --platform linux/amd64 -f containers/ray_serve/Dockerfile -t $$(terraform -chdir=./terraform output -raw ray_serve_ecr_repository_url):$(ML_IMAGE_TAG) .
 	docker build --platform linux/amd64 -f containers/inference_rpc/Dockerfile -t $$(terraform -chdir=./terraform output -raw inference_rpc_ecr_repository_url):$(ML_IMAGE_TAG) .
 
-rpc-push: rpc-build
-	docker push $$(terraform -chdir=./terraform output -raw ray_serve_ecr_repository_url):$(ML_IMAGE_TAG)
-	docker push $$(terraform -chdir=./terraform output -raw inference_rpc_ecr_repository_url):$(ML_IMAGE_TAG)
+rpc-push: ml-ecr-login rpc-build
+	@set -e; \
+	for repo in \
+	  $$(terraform -chdir=./terraform output -raw ray_serve_ecr_repository_url) \
+	  $$(terraform -chdir=./terraform output -raw inference_rpc_ecr_repository_url); do \
+	  echo "Pushing $$repo:$(ML_IMAGE_TAG)"; \
+	  docker push $$repo:$(ML_IMAGE_TAG); \
+	  if [ "$(ML_IMAGE_TAG)" != "latest" ]; then \
+	    echo "Updating $$repo:latest -> $(ML_IMAGE_TAG)"; \
+	    docker tag $$repo:$(ML_IMAGE_TAG) $$repo:latest; \
+	    docker push $$repo:latest; \
+	  fi; \
+	done
+
+# Platform notifications Lambda image (Go, arm64). Lambda requires the image to
+# exist before CreateFunction, so ensure the ECR repository exists first. This
+# matters after a destroy/recreate, when Terraform is creating the repo and the
+# Lambda in the same apply.
+notifications-repo:
+	terraform -chdir=./terraform apply -auto-approve -target=aws_ecr_repository.notifications
+
+notifications-push: notifications-repo
+	@set -e; \
+	REPO=$$(terraform -chdir=./terraform output -raw notifications_ecr_repository_url 2>/dev/null || \
+	  aws ecr describe-repositories --region $(ML_AWS_REGION) \
+	    --repository-names sde-airflow-$${ENVIRONMENT:-dev}-notifications \
+	    --query 'repositories[0].repositoryUri' --output text); \
+	aws ecr get-login-password --region $(ML_AWS_REGION) | \
+	  docker login --username AWS --password-stdin $${REPO%%/*}; \
+	docker buildx build --platform linux/arm64 --provenance=false --sbom=false \
+	  -t "$$REPO:$(ML_IMAGE_TAG)" --push notifications; \
+	if [ "$(ML_IMAGE_TAG)" != "latest" ]; then \
+	  docker buildx build --platform linux/arm64 --provenance=false --sbom=false \
+	    -t "$$REPO:latest" --push notifications; \
+	fi
+
+notifications-build:
+	docker buildx build --platform linux/arm64 --provenance=false --sbom=false \
+	  -t sde-airflow-dev-notifications:local notifications
 
 ####################################################################################################################
 # Feast feature-store notebook (online RDS + offline S3)
@@ -244,14 +292,6 @@ feast-tunnel:
 
 feast-tunnel-stop:
 	bash scripts/feast_tunnel.sh stop
-
-# Registry-backed, read-only feature catalog served by ECS (terraform/feast.tf).
-# Run the DAG's Feast step at least once so the registry exists in S3.
-feast-dashboard-url:
-	@terraform -chdir=./terraform output -raw feast_dashboard_url
-
-feast-dashboard-open: feast-dashboard-url
-	@open "$$(terraform -chdir=./terraform output -raw feast_dashboard_url)"
 
 # Opens JupyterLab at http://localhost:8888 with the notebook in notebooks/.
 # Reaches the private RDS through the SSH tunnel and uses your ~/.aws creds.
@@ -311,3 +351,22 @@ services-logs:
 # Integration tests create a throwaway `instacart_services_test` database.
 services-test:
 	cd services && PYTHONPATH=. ../app/.venv/bin/python -m pytest -q
+
+####################################################################################################################
+# ML inference endpoint catalog (no database required)
+#
+# A read-only page over services/endpoint_catalog/catalog.json.
+
+ENDPOINT_CATALOG_PORT ?= 8003
+
+catalog-run:
+	cd services && PYTHONPATH=. ../app/.venv/bin/python -m uvicorn endpoint_catalog.main:app --reload --port $(ENDPOINT_CATALOG_PORT)
+
+catalog-open:
+	@open "http://127.0.0.1:$(ENDPOINT_CATALOG_PORT)"
+
+catalog-test:
+	cd services && PYTHONPATH=. ../app/.venv/bin/python -m pytest -q endpoint_catalog/tests
+
+catalog-docker:
+	cd services && docker compose up -d --build endpoint-catalog
