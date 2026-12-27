@@ -49,6 +49,21 @@ resource "aws_iam_role_policy" "ec2_ecs_runner" {
         Resource = "*"
       },
       {
+        Sid    = "ScaleSharedRayServices"
+        Effect = "Allow"
+        Action = "ecs:UpdateService"
+        Resource = [
+          "arn:aws:ecs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:service/${local.ml_name}/${local.ml_name}-ray-head",
+          "arn:aws:ecs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:service/${local.ml_name}/${local.ml_name}-ray-worker",
+        ]
+      },
+      {
+        Sid      = "PublishPlatformNotifications"
+        Effect   = "Allow"
+        Action   = "sns:Publish"
+        Resource = [aws_sns_topic.notifications.arn]
+      },
+      {
         Effect = "Allow"
         Action = "iam:PassRole"
         Resource = [
