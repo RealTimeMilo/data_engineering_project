@@ -1,8 +1,7 @@
 from datetime import datetime
 
-from airflow.providers.amazon.aws.operators.ecs import ECSOperator
-
 from airflow import DAG
+from airflow.providers.amazon.aws.operators.ecs import EcsRunTaskOperator
 
 # Configuration constants
 AWS_REGION = "us-east-2"
@@ -19,17 +18,17 @@ default_args = {
 with DAG(
     dag_id="preprocessing_ecs_job",
     default_args=default_args,
-    schedule_interval="0 3 * * *",  # Runs daily at 3 AM
+    schedule="0 3 * * *",  # Runs daily at 3 AM
     catchup=False,
     tags=["preprocessing", "ecs", "aws"],
 ) as dag:
 
-    run_preprocessing = ECSOperator(
+    run_preprocessing = EcsRunTaskOperator(
         task_id="run_preprocessing_task",
         aws_conn_id="aws_default",
-        region=AWS_REGION,
+        region_name=AWS_REGION,
         cluster=CLUSTER_NAME,
-        task=TASK_DEFINITION,
+        task_definition=TASK_DEFINITION,
         launch_type="FARGATE",
         network_configuration={
             "awsvpcConfiguration": {
@@ -52,7 +51,6 @@ with DAG(
         },
         # Waits for task completion, updating logs and status to the Airflow UI
         wait_for_completion=True,
-        max_active_tasks=1,
     )
 
     run_preprocessing
