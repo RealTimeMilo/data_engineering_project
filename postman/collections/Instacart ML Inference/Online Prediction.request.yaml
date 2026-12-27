@@ -1,0 +1,14 @@
+$kind: http-request
+url: "{{base_url}}/v1/predict_online"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "entities": [
+        {"user_id": 1515, "product_id": 12857}
+      ]
+    }
+order: 5000
