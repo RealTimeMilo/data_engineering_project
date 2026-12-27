@@ -1,0 +1,5 @@
+{{ .Title }}
+Generated: {{ .GeneratedAt }}
+
+{{ range $name, $value := .Fields }}{{ $name }}: {{ $value }}
+{{ end }}
