@@ -1,11 +1,7 @@
-"""Pytest fixtures for the standalone order-history and user-profile services.
+"""Pytest fixtures for the standalone Instacart read-model services.
 
-Creates a dedicated PostgreSQL database, applies the app's canonical
-``db/init.sql`` schema, and inserts a small deterministic dataset covering:
-  * historical-only users
-  * live-storefront-only users
-  * a hybrid user present in both sources
-  * an events-only prospect
+Creates a dedicated PostgreSQL database, optionally applies a schema provided
+through ``TEST_SERVICES_SCHEMA``, and inserts a small deterministic dataset.
 """
 
 from __future__ import annotations
@@ -48,7 +44,9 @@ os.environ["POSTGRES_DB"] = TEST_DB
 os.environ["SERVICE_DB_READ_ONLY"] = "true"
 
 from order_history_service.main import app as order_app  # noqa: E402
-from user_profile_service.main import app as profile_app  # noqa: E402
+from product_catalog_service.main import app as product_catalog_app  # noqa: E402
+from rfm_service.main import app as rfm_app  # noqa: E402
+from tenure_service.main import app as tenure_app  # noqa: E402
 
 _state = {"prepared": False}
 
@@ -72,11 +70,20 @@ async def _prepare_database() -> None:
 
     conn = await asyncpg.connect(_dsn(TEST_DB))
     try:
-        await conn.execute("DROP SCHEMA IF EXISTS public CASCADE")
-        await conn.execute("CREATE SCHEMA public")
-        await conn.execute(
-            (PROJECT_ROOT / "app" / "db" / "init.sql").read_text(encoding="utf-8")
-        )
+        schema_path = os.getenv("TEST_SERVICES_SCHEMA", "")
+        if schema_path:
+            await conn.execute("DROP SCHEMA IF EXISTS public CASCADE")
+            await conn.execute("CREATE SCHEMA public")
+            await conn.execute(Path(schema_path).read_text(encoding="utf-8"))
+        else:
+            exists = await conn.fetchval(
+                "SELECT to_regclass('public.orders') IS NOT NULL"
+            )
+            if not exists:
+                raise RuntimeError(
+                    "Test database has no Instacart schema; set TEST_SERVICES_SCHEMA "
+                    "to a schema.sql path or apply the schema before running tests."
+                )
         await _seed_fixture(conn)
     finally:
         await conn.close()
@@ -215,6 +222,12 @@ async def order_client(prepared_database):
 
 
 @pytest_asyncio.fixture
-async def profile_client(prepared_database):
-    async for client in _client_for(profile_app):
+async def rfm_client(prepared_database):
+    async for client in _client_for(rfm_app):
+        yield client
+
+
+@pytest_asyncio.fixture
+async def tenure_client(prepared_database):
+    async for client in _client_for(tenure_app):
         yield client
