@@ -1,6 +1,33 @@
 {
   "annotations": {
-    "list": []
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      },
+      {
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "enable": true,
+        "expr": "sum by (ml_model_version) (increase(ml_model_loads_total[5m])) > 0",
+        "hide": false,
+        "iconColor": "purple",
+        "name": "Model loads",
+        "step": "60s",
+        "tagKeys": "ml_model_version",
+        "titleFormat": "Model load: {{ml_model_version}}"
+      }
+    ]
   },
   "description": "ML inference serving metrics emitted by proxy.py and worker.py via OpenTelemetry (OTLP) into Prometheus.",
   "editable": true,
@@ -49,7 +76,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "sum(rate(ml_proxy_requests_total[$__rate_interval]))",
+          "expr": "sum(rate(ml_proxy_requests_total{deployment_environment_name=~\"$environment\",http_route=~\"$route\"}[$__rate_interval]))",
           "legendFormat": "Proxy RPS",
           "range": true,
           "refId": "A"
@@ -98,7 +125,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "sum(rate(ml_inference_requests_total[$__rate_interval]))",
+          "expr": "sum(rate(ml_inference_requests_total{deployment_environment_name=~\"$environment\",http_route=~\"$route\",ml_model_version=~\"$model_version\",ml_experiment=~\"$experiment\",ml_variant=~\"$variant\",ml_framework=~\"$framework\"}[$__rate_interval]))",
           "legendFormat": "Inference RPS",
           "range": true,
           "refId": "A"
@@ -160,7 +187,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "sum(rate(ml_proxy_requests_total{http_response_status_code=~\"5..\"}[$__rate_interval])) / clamp_min(sum(rate(ml_proxy_requests_total[$__rate_interval])), 1e-9)",
+          "expr": "sum(rate(ml_proxy_requests_total{http_response_status_code=~\"5..\",deployment_environment_name=~\"$environment\",http_route=~\"$route\"}[$__rate_interval])) / clamp_min(sum(rate(ml_proxy_requests_total{deployment_environment_name=~\"$environment\",http_route=~\"$route\"}[$__rate_interval])), 1e-9)",
           "legendFormat": "5xx error ratio",
           "range": true,
           "refId": "A"
@@ -209,7 +236,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "sum(rate(ml_model_cache_lookups_total{ml_cache_result=\"hit\"}[$__rate_interval])) / clamp_min(sum(rate(ml_model_cache_lookups_total[$__rate_interval])), 1e-9)",
+          "expr": "sum(rate(ml_model_cache_lookups_total{ml_cache_result=\"hit\",deployment_environment_name=~\"$environment\",ml_model_version=~\"$model_version\"}[$__rate_interval])) / clamp_min(sum(rate(ml_model_cache_lookups_total{deployment_environment_name=~\"$environment\",ml_model_version=~\"$model_version\"}[$__rate_interval])), 1e-9)",
           "legendFormat": "Model cache hit ratio",
           "range": true,
           "refId": "A"
@@ -279,7 +306,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "sum by (http_route, http_response_status_code) (rate(ml_proxy_requests_total[$__rate_interval]))",
+          "expr": "sum by (http_route, http_response_status_code) (rate(ml_proxy_requests_total{deployment_environment_name=~\"$environment\",http_route=~\"$route\"}[$__rate_interval]))",
           "legendFormat": "{{http_route}} {{http_response_status_code}}",
           "range": true,
           "refId": "A"
@@ -349,7 +376,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "sum by (ml_model_version, http_route, http_response_status_code) (rate(ml_inference_requests_total[$__rate_interval]))",
+          "expr": "sum by (ml_model_version, http_route, http_response_status_code) (rate(ml_inference_requests_total{deployment_environment_name=~\"$environment\",http_route=~\"$route\",ml_model_version=~\"$model_version\",ml_experiment=~\"$experiment\",ml_variant=~\"$variant\",ml_framework=~\"$framework\"}[$__rate_interval]))",
           "legendFormat": "{{ml_model_version}} {{http_route}} {{http_response_status_code}}",
           "range": true,
           "refId": "A"
@@ -419,7 +446,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "(histogram_quantile(0.50, sum by (le) (rate(ml_proxy_request_duration_seconds_bucket{http_route!=\"/health\"}[$__rate_interval])))) * 1000",
+          "expr": "(histogram_quantile(0.50, sum by (le) (rate(ml_proxy_request_duration_seconds_bucket{http_route!=\"/health\",deployment_environment_name=~\"$environment\"}[$__rate_interval])))) * 1000",
           "legendFormat": "p50",
           "range": true,
           "refId": "A"
@@ -430,7 +457,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "(histogram_quantile(0.95, sum by (le) (rate(ml_proxy_request_duration_seconds_bucket{http_route!=\"/health\"}[$__rate_interval])))) * 1000",
+          "expr": "(histogram_quantile(0.95, sum by (le) (rate(ml_proxy_request_duration_seconds_bucket{http_route!=\"/health\",deployment_environment_name=~\"$environment\"}[$__rate_interval])))) * 1000",
           "legendFormat": "p95",
           "range": true,
           "refId": "B"
@@ -441,7 +468,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "(histogram_quantile(0.99, sum by (le) (rate(ml_proxy_request_duration_seconds_bucket{http_route!=\"/health\"}[$__rate_interval])))) * 1000",
+          "expr": "(histogram_quantile(0.99, sum by (le) (rate(ml_proxy_request_duration_seconds_bucket{http_route!=\"/health\",deployment_environment_name=~\"$environment\"}[$__rate_interval])))) * 1000",
           "legendFormat": "p99",
           "range": true,
           "refId": "C"
@@ -511,7 +538,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "(histogram_quantile(0.50, sum by (le) (rate(ml_proxy_worker_request_duration_seconds_bucket[$__rate_interval])))) * 1000",
+          "expr": "(histogram_quantile(0.50, sum by (le) (rate(ml_proxy_worker_request_duration_seconds_bucket{deployment_environment_name=~\"$environment\",ml_model_version=~\"$model_version\"}[$__rate_interval])))) * 1000",
           "legendFormat": "p50",
           "range": true,
           "refId": "A"
@@ -522,7 +549,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "(histogram_quantile(0.95, sum by (le) (rate(ml_proxy_worker_request_duration_seconds_bucket[$__rate_interval])))) * 1000",
+          "expr": "(histogram_quantile(0.95, sum by (le) (rate(ml_proxy_worker_request_duration_seconds_bucket{deployment_environment_name=~\"$environment\",ml_model_version=~\"$model_version\"}[$__rate_interval])))) * 1000",
           "legendFormat": "p95",
           "range": true,
           "refId": "B"
@@ -533,7 +560,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "(histogram_quantile(0.99, sum by (le) (rate(ml_proxy_worker_request_duration_seconds_bucket[$__rate_interval])))) * 1000",
+          "expr": "(histogram_quantile(0.99, sum by (le) (rate(ml_proxy_worker_request_duration_seconds_bucket{deployment_environment_name=~\"$environment\",ml_model_version=~\"$model_version\"}[$__rate_interval])))) * 1000",
           "legendFormat": "p99",
           "range": true,
           "refId": "C"
@@ -603,7 +630,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "(histogram_quantile(0.50, sum by (le, http_route) (rate(ml_inference_request_duration_seconds_bucket[$__rate_interval])))) * 1000",
+          "expr": "(histogram_quantile(0.50, sum by (le, http_route) (rate(ml_inference_request_duration_seconds_bucket{deployment_environment_name=~\"$environment\",http_route=~\"$route\",ml_model_version=~\"$model_version\",ml_experiment=~\"$experiment\",ml_variant=~\"$variant\",ml_framework=~\"$framework\"}[$__rate_interval])))) * 1000",
           "legendFormat": "{{http_route}} p50",
           "range": true,
           "refId": "A"
@@ -614,7 +641,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "(histogram_quantile(0.95, sum by (le, http_route) (rate(ml_inference_request_duration_seconds_bucket[$__rate_interval])))) * 1000",
+          "expr": "(histogram_quantile(0.95, sum by (le, http_route) (rate(ml_inference_request_duration_seconds_bucket{deployment_environment_name=~\"$environment\",http_route=~\"$route\",ml_model_version=~\"$model_version\",ml_experiment=~\"$experiment\",ml_variant=~\"$variant\",ml_framework=~\"$framework\"}[$__rate_interval])))) * 1000",
           "legendFormat": "{{http_route}} p95",
           "range": true,
           "refId": "B"
@@ -684,7 +711,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "(histogram_quantile(0.95, sum by (le, ml_stage) (rate(ml_inference_stage_duration_seconds_bucket[$__rate_interval])))) * 1000",
+          "expr": "(histogram_quantile(0.95, sum by (le, ml_stage) (rate(ml_inference_stage_duration_seconds_bucket{deployment_environment_name=~\"$environment\",http_route=~\"$route\",ml_model_version=~\"$model_version\",ml_experiment=~\"$experiment\",ml_variant=~\"$variant\",ml_framework=~\"$framework\"}[$__rate_interval])))) * 1000",
           "legendFormat": "{{ml_stage}} p95",
           "range": true,
           "refId": "A"
@@ -754,7 +781,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "(histogram_quantile(0.95, sum by (le, ml_outcome) (rate(ml_inference_feast_lookup_duration_seconds_bucket[$__rate_interval])))) * 1000",
+          "expr": "(histogram_quantile(0.95, sum by (le, ml_outcome) (rate(ml_inference_feast_lookup_duration_seconds_bucket{deployment_environment_name=~\"$environment\",http_route=~\"$route\",ml_model_version=~\"$model_version\",ml_experiment=~\"$experiment\",ml_variant=~\"$variant\"}[$__rate_interval])))) * 1000",
           "legendFormat": "{{ml_outcome}} p95",
           "range": true,
           "refId": "A"
@@ -824,7 +851,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "(histogram_quantile(0.95, sum by (le, ml_model_version, ml_outcome) (rate(ml_model_load_duration_seconds_bucket[$__rate_interval])))) * 1000",
+          "expr": "(histogram_quantile(0.95, sum by (le, ml_model_version, ml_outcome) (rate(ml_model_load_duration_seconds_bucket{deployment_environment_name=~\"$environment\",ml_model_version=~\"$model_version\"}[$__rate_interval])))) * 1000",
           "legendFormat": "{{ml_model_version}} {{ml_outcome}} p95",
           "range": true,
           "refId": "A"
@@ -894,7 +921,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "sum by (ml_cache_result) (rate(ml_model_cache_lookups_total[$__rate_interval]))",
+          "expr": "sum by (ml_cache_result) (rate(ml_model_cache_lookups_total{deployment_environment_name=~\"$environment\",ml_model_version=~\"$model_version\"}[$__rate_interval]))",
           "legendFormat": "{{ml_cache_result}}",
           "range": true,
           "refId": "A"
@@ -964,7 +991,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "sum by (error_type) (rate(ml_proxy_worker_errors_total[$__rate_interval]))",
+          "expr": "sum by (error_type) (rate(ml_proxy_worker_errors_total{deployment_environment_name=~\"$environment\",ml_model_version=~\"$model_version\"}[$__rate_interval]))",
           "legendFormat": "{{error_type}}",
           "range": true,
           "refId": "A"
@@ -1034,7 +1061,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "histogram_quantile(0.50, sum by (le) (rate(ml_inference_batch_size_bucket[$__rate_interval])))",
+          "expr": "histogram_quantile(0.50, sum by (le) (rate(ml_inference_batch_size_bucket{deployment_environment_name=~\"$environment\",http_route=~\"$route\",ml_model_version=~\"$model_version\",ml_experiment=~\"$experiment\",ml_variant=~\"$variant\",ml_framework=~\"$framework\"}[$__rate_interval])))",
           "legendFormat": "p50",
           "range": true,
           "refId": "A"
@@ -1045,7 +1072,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(ml_inference_batch_size_bucket[$__rate_interval])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(ml_inference_batch_size_bucket{deployment_environment_name=~\"$environment\",http_route=~\"$route\",ml_model_version=~\"$model_version\",ml_experiment=~\"$experiment\",ml_variant=~\"$variant\",ml_framework=~\"$framework\"}[$__rate_interval])))",
           "legendFormat": "p95",
           "range": true,
           "refId": "B"
@@ -1185,7 +1212,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "sum by (ml_experiment, ml_variant, ml_model_version) (rate(ml_inference_requests_total{ml_experiment!=\"\"}[$__rate_interval]))",
+          "expr": "sum by (ml_experiment, ml_variant, ml_model_version) (rate(ml_inference_requests_total{ml_experiment!=\"\",deployment_environment_name=~\"$environment\",http_route=~\"$route\",ml_model_version=~\"$model_version\",ml_variant=~\"$variant\",ml_framework=~\"$framework\"}[$__rate_interval]))",
           "legendFormat": "{{ml_experiment}} / {{ml_variant}} / {{ml_model_version}}",
           "range": true,
           "refId": "A"
@@ -1193,6 +1220,842 @@
       ],
       "title": "Experiment variant traffic",
       "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 2,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0.999
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 61,
+        "w": 6,
+        "h": 5
+      },
+      "id": 18,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum(rate(ml_proxy_requests_total{http_response_status_code!~\"5..\",deployment_environment_name=~\"$environment\",http_route=~\"$route\"}[$__rate_interval])) / clamp_min(sum(rate(ml_proxy_requests_total{deployment_environment_name=~\"$environment\",http_route=~\"$route\"}[$__rate_interval])), 1e-9)",
+          "legendFormat": "Availability",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Availability (5m)",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "decimals": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 100
+              },
+              {
+                "color": "red",
+                "value": 250
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 61,
+        "w": 6,
+        "h": 5
+      },
+      "id": 19,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(ml_proxy_request_duration_seconds_bucket{http_route!=\"/health\",deployment_environment_name=~\"$environment\"}[$__rate_interval]))) * 1000",
+          "legendFormat": "p95",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Proxy p95 latency",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "decimals": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 250
+              },
+              {
+                "color": "red",
+                "value": 500
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 61,
+        "w": 6,
+        "h": 5
+      },
+      "id": 20,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(ml_proxy_request_duration_seconds_bucket{http_route!=\"/health\",deployment_environment_name=~\"$environment\"}[$__rate_interval]))) * 1000",
+          "legendFormat": "p99",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Proxy p99 latency",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 2,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 1
+              },
+              {
+                "color": "red",
+                "value": 5
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 61,
+        "w": 6,
+        "h": 5
+      },
+      "id": 21,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "(sum(rate(ml_proxy_requests_total{http_response_status_code=~\"5..\",deployment_environment_name=~\"$environment\",http_route=~\"$route\"}[$__rate_interval])) / clamp_min(sum(rate(ml_proxy_requests_total{deployment_environment_name=~\"$environment\",http_route=~\"$route\"}[$__rate_interval])), 1e-9)) / 0.001",
+          "legendFormat": "burn vs budget",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Error budget burn (SLO 99.9%)",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 2,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0.999
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 66,
+        "w": 12,
+        "h": 5
+      },
+      "id": 22,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum(rate(ml_proxy_requests_total{http_response_status_code!~\"5..\",deployment_environment_name=~\"$environment\",http_route=~\"$route\"}[1h])) / clamp_min(sum(rate(ml_proxy_requests_total{deployment_environment_name=~\"$environment\",http_route=~\"$route\"}[1h])), 1e-9)",
+          "legendFormat": "1h",
+          "range": true,
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum(rate(ml_proxy_requests_total{http_response_status_code!~\"5..\",deployment_environment_name=~\"$environment\",http_route=~\"$route\"}[24h])) / clamp_min(sum(rate(ml_proxy_requests_total{deployment_environment_name=~\"$environment\",http_route=~\"$route\"}[24h])), 1e-9)",
+          "legendFormat": "24h",
+          "range": true,
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum(rate(ml_proxy_requests_total{http_response_status_code!~\"5..\",deployment_environment_name=~\"$environment\",http_route=~\"$route\"}[7d])) / clamp_min(sum(rate(ml_proxy_requests_total{deployment_environment_name=~\"$environment\",http_route=~\"$route\"}[7d])), 1e-9)",
+          "legendFormat": "7d",
+          "range": true,
+          "refId": "C"
+        }
+      ],
+      "title": "Availability (1h / 24h / 7d)",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "decimals": 1,
+          "custom": {
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 66,
+        "w": 12,
+        "h": 8
+      },
+      "id": 23,
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(ml_proxy_request_duration_seconds_bucket{http_route!=\"/health\",deployment_environment_name=~\"$environment\"}[$__rate_interval]))) * 1000",
+          "legendFormat": "Proxy total",
+          "range": true,
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(ml_proxy_worker_request_duration_seconds_bucket{deployment_environment_name=~\"$environment\",ml_model_version=~\"$model_version\"}[$__rate_interval]))) * 1000",
+          "legendFormat": "Proxy \u2192 worker",
+          "range": true,
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(ml_worker_request_duration_seconds_bucket{deployment_environment_name=~\"$environment\",http_route=~\"$route\",ml_model_version=~\"$model_version\",ml_framework=~\"$framework\"}[$__rate_interval]))) * 1000",
+          "legendFormat": "Worker request",
+          "range": true,
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(ml_inference_request_duration_seconds_bucket{deployment_environment_name=~\"$environment\",http_route=~\"$route\",ml_model_version=~\"$model_version\",ml_experiment=~\"$experiment\",ml_variant=~\"$variant\",ml_framework=~\"$framework\"}[$__rate_interval]))) * 1000",
+          "legendFormat": "Model inference",
+          "range": true,
+          "refId": "D"
+        }
+      ],
+      "title": "End-to-end latency breakdown (p99)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "decimals": 1,
+          "custom": {
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 74,
+        "w": 12,
+        "h": 8
+      },
+      "id": 24,
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "histogram_quantile(0.95, sum by (le, ml_variant) (rate(ml_inference_request_duration_seconds_bucket{ml_variant!=\"\",deployment_environment_name=~\"$environment\",http_route=~\"$route\",ml_model_version=~\"$model_version\",ml_experiment=~\"$experiment\",ml_framework=~\"$framework\"}[$__rate_interval]))) * 1000",
+          "legendFormat": "{{ml_variant}}",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Canary latency p95 by variant",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 2,
+          "custom": {
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 74,
+        "w": 12,
+        "h": 8
+      },
+      "id": 25,
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (ml_variant) (rate(ml_proxy_requests_total{ml_variant!=\"\",http_response_status_code=~\"5..\",deployment_environment_name=~\"$environment\",http_route=~\"$route\"}[$__rate_interval])) / clamp_min(sum by (ml_variant) (rate(ml_proxy_requests_total{ml_variant!=\"\",deployment_environment_name=~\"$environment\",http_route=~\"$route\"}[$__rate_interval])), 1e-9)",
+          "legendFormat": "{{ml_variant}}",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Canary error rate by variant",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "decimals": 2,
+          "custom": {
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 82,
+        "w": 12,
+        "h": 8
+      },
+      "id": 26,
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum(rate(ml_proxy_requests_total{http_response_status_code=~\"2..\",deployment_environment_name=~\"$environment\",http_route=~\"$route\"}[$__rate_interval]))",
+          "legendFormat": "2xx",
+          "range": true,
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum(rate(ml_proxy_requests_total{http_response_status_code=~\"4..\",deployment_environment_name=~\"$environment\",http_route=~\"$route\"}[$__rate_interval]))",
+          "legendFormat": "4xx",
+          "range": true,
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum(rate(ml_proxy_requests_total{http_response_status_code=~\"5..\",deployment_environment_name=~\"$environment\",http_route=~\"$route\"}[$__rate_interval]))",
+          "legendFormat": "5xx",
+          "range": true,
+          "refId": "C"
+        }
+      ],
+      "title": "Requests by status class",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "decimals": 2,
+          "custom": {
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 82,
+        "w": 12,
+        "h": 8
+      },
+      "id": 27,
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (http_route) (rate(ml_proxy_requests_total{http_response_status_code=~\"5..\",deployment_environment_name=~\"$environment\",http_route=~\"$route\"}[$__rate_interval]))",
+          "legendFormat": "{{http_route}}",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "5xx requests by route",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 90,
+        "w": 24,
+        "h": 8
+      },
+      "id": 28,
+      "options": {
+        "calculate": false,
+        "cellGap": 1,
+        "yAxis": {
+          "unit": "s"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (le) (rate(ml_proxy_request_duration_seconds_bucket{http_route!=\"/health\",deployment_environment_name=~\"$environment\"}[$__rate_interval]))",
+          "legendFormat": "{{le}}",
+          "format": "heatmap",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Request latency heatmap",
+      "type": "heatmap"
     }
   ],
   "refresh": "10s",
@@ -1217,6 +2080,180 @@
         "regex": "",
         "skipUrlSync": false,
         "type": "datasource"
+      },
+      {
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "definition": "label_values(ml_proxy_requests_total, deployment_environment_name)",
+        "hide": 0,
+        "includeAll": true,
+        "label": "Environment",
+        "multi": true,
+        "name": "environment",
+        "options": [],
+        "query": "label_values(ml_proxy_requests_total, deployment_environment_name)",
+        "refresh": 1,
+        "regex": "",
+        "skipUrlSync": false,
+        "sort": 1,
+        "type": "query"
+      },
+      {
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "definition": "label_values(ml_proxy_requests_total, http_route)",
+        "hide": 0,
+        "includeAll": true,
+        "label": "Route",
+        "multi": true,
+        "name": "route",
+        "options": [],
+        "query": "label_values(ml_proxy_requests_total, http_route)",
+        "refresh": 1,
+        "regex": "",
+        "skipUrlSync": false,
+        "sort": 1,
+        "type": "query"
+      },
+      {
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "definition": "label_values(ml_inference_requests_total, ml_model_version)",
+        "hide": 0,
+        "includeAll": true,
+        "label": "Model Version",
+        "multi": true,
+        "name": "model_version",
+        "options": [],
+        "query": "label_values(ml_inference_requests_total, ml_model_version)",
+        "refresh": 1,
+        "regex": "",
+        "skipUrlSync": false,
+        "sort": 1,
+        "type": "query"
+      },
+      {
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "definition": "label_values(ml_inference_requests_total, ml_experiment)",
+        "hide": 0,
+        "includeAll": true,
+        "label": "Experiment",
+        "multi": true,
+        "name": "experiment",
+        "options": [],
+        "query": "label_values(ml_inference_requests_total, ml_experiment)",
+        "refresh": 1,
+        "regex": "",
+        "skipUrlSync": false,
+        "sort": 1,
+        "type": "query"
+      },
+      {
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "definition": "label_values(ml_inference_requests_total, ml_variant)",
+        "hide": 0,
+        "includeAll": true,
+        "label": "Variant",
+        "multi": true,
+        "name": "variant",
+        "options": [],
+        "query": "label_values(ml_inference_requests_total, ml_variant)",
+        "refresh": 1,
+        "regex": "",
+        "skipUrlSync": false,
+        "sort": 1,
+        "type": "query"
+      },
+      {
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "definition": "label_values(ml_inference_requests_total, ml_framework)",
+        "hide": 0,
+        "includeAll": true,
+        "label": "Framework",
+        "multi": true,
+        "name": "framework",
+        "options": [],
+        "query": "label_values(ml_inference_requests_total, ml_framework)",
+        "refresh": 1,
+        "regex": "",
+        "skipUrlSync": false,
+        "sort": 1,
+        "type": "query"
       }
     ]
   },

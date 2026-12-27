@@ -55,6 +55,7 @@ default_args = {
     "depends_on_past": False,
     "email_on_failure": False,
     "email_on_retry": False,
+    "on_failure_callback": notify_failure,
     "retries": 1,
     "retry_delay": timedelta(minutes=5),
 }
@@ -119,7 +120,6 @@ with DAG(
     start_date=datetime(2026, 1, 1),
     catchup=False,
     max_active_runs=1,
-    on_failure_callback=notify_failure,
     on_success_callback=notify_success,
     tags=["ml", "instacart", "scoring", "ecs"],
     params={

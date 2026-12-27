@@ -65,6 +65,7 @@ default_args = {
     "depends_on_past": False,
     "email_on_failure": False,
     "email_on_retry": False,
+    "on_failure_callback": notify_failure,
     "retries": 1,
     "retry_delay": timedelta(minutes=1),
 }
@@ -114,7 +115,6 @@ with DAG(
     catchup=False,
     max_active_runs=1,
     is_paused_upon_creation=False,
-    on_failure_callback=notify_failure,
     on_success_callback=notify_success,
     tags=["ml", "ray", "ecs", "ops"],
     params={"worker_count": RAY_WORKER_COUNT},
@@ -133,7 +133,6 @@ with DAG(
     catchup=False,
     max_active_runs=1,
     is_paused_upon_creation=False,
-    on_failure_callback=notify_failure,
     on_success_callback=notify_success,
     tags=["ml", "ray", "ecs", "ops"],
 ) as ray_cluster_down:

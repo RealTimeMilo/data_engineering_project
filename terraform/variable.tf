@@ -386,13 +386,13 @@ variable "ray_worker_desired_count" {
 variable "ml_inference_cpu" {
   description = "CPU units for the inference service task"
   type        = string
-  default     = "1024"
+  default     = "2048"
 }
 
 variable "ml_inference_memory" {
   description = "Memory (MiB) for the inference service task"
   type        = string
-  default     = "2048"
+  default     = "4096"
 }
 
 variable "ml_default_model_version" {

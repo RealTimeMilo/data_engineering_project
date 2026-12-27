@@ -1,0 +1,33 @@
+groups:
+  - name: ml-inference-recordings
+    interval: 30s
+    rules:
+      - record: ml:proxy_availability:ratio_5m
+        expr: |
+          sum(rate(ml_proxy_requests_total{http_response_status_code!~"5.."}[5m]))
+          /
+          clamp_min(sum(rate(ml_proxy_requests_total[5m])), 1e-9)
+      - record: ml:proxy_5xx:rate_5m
+        expr: sum(rate(ml_proxy_requests_total{http_response_status_code=~"5.."}[5m]))
+      - record: ml:proxy_requests:rate_5m
+        expr: sum(rate(ml_proxy_requests_total[5m]))
+      - record: ml:inference_requests:rate_5m
+        expr: sum(rate(ml_inference_requests_total[5m]))
+      - record: ml:proxy_p95_latency_ms:5m
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(ml_proxy_request_duration_seconds_bucket{http_route!="/health"}[5m]))
+          ) * 1000
+      - record: ml:proxy_p99_latency_ms:5m
+        expr: |
+          histogram_quantile(0.99,
+            sum by (le) (rate(ml_proxy_request_duration_seconds_bucket{http_route!="/health"}[5m]))
+          ) * 1000
+      - record: ml:proxy_p95_latency_ms:route:5m
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le, http_route) (rate(ml_proxy_request_duration_seconds_bucket{http_route!="/health"}[5m]))
+          ) * 1000
+      - record: ml:error_budget_burn:5m
+        expr: |
+          (1 - ml:proxy_availability:ratio_5m) / 0.001

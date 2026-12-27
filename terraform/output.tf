@@ -226,6 +226,11 @@ output "grafana_cloud_dashboard_url" {
   value       = nonsensitive(local.grafana_cloud_dashboard_enabled) ? "${trimsuffix(var.grafana_cloud_url, "/")}/d/ml-inference/ml-inference-serving" : null
 }
 
+output "grafana_cloud_slo_dashboard_url" {
+  description = "Grafana Cloud ML Inference SLO dashboard URL (null until grafana_cloud_url and grafana_cloud_token are configured)"
+  value       = nonsensitive(local.grafana_cloud_dashboard_enabled) ? "${trimsuffix(var.grafana_cloud_url, "/")}/d/ml-inference-slo/ml-inference-slo" : null
+}
+
 output "grafana_cloud_otlp_headers_parameter" {
   description = "SSM SecureString parameter name for OTEL_EXPORTER_OTLP_HEADERS when Grafana Cloud metrics are configured"
   value       = var.ml_metrics_otlp_endpoint != "" ? "/${var.project_name}/${var.environment}/grafana-cloud/otlp-headers" : null
