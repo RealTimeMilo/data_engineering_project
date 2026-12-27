@@ -34,6 +34,9 @@ from datetime import datetime, timedelta
 
 from airflow import DAG
 from airflow.models import Variable
+from airflow.providers.atlassian.jira.notifications.jira import (
+    send_jira_notification,
+)
 from airflow.providers.standard.operators.python import PythonOperator
 
 from lib.notifications import notify_failure, notify_success
