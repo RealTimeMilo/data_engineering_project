@@ -35,8 +35,8 @@ from airflow import DAG
 
 # from airflow.providers.papermill.operators.papermill import PapermillOperator
 
-SLACK_WEBHOOK_URL = Variable.get("slack_webhook_url")
-SLACK_CHANNEL = Variable.get("slack_channel")
+SLACK_WEBHOOK_URL = Variable.get("slack_webhook_url", default="")
+SLACK_CHANNEL = Variable.get("slack_channel", default="")
 
 # ---------------------------------------------------------------------------
 # Configuration — override via Airflow Variables or environment variables
