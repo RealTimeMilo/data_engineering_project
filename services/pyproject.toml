@@ -23,11 +23,11 @@ dev = [
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["shared*", "order_history_service*", "user_profile_service*"]
+include = ["shared*", "order_history_service*", "user_profile_service*", "endpoint_catalog*"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
-testpaths = ["tests"]
+testpaths = ["tests", "endpoint_catalog/tests"]
 filterwarnings = [
     "ignore::DeprecationWarning",
 ]
