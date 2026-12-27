@@ -1,0 +1,274 @@
+{
+  "schema_version": 1,
+  "catalog_version": "2026.12.20",
+  "generated_at": "2026-12-20T00:00:00Z",
+  "environment": "dev",
+  "region": "us-east-2",
+  "owner": "ml-platform-team",
+  "source_of_truth": [
+    "terraform/output.tf",
+    "terraform/ml_pipeline.tf",
+    "terraform/rpc_serving.tf",
+    "terraform/feast.tf",
+    "containers/ml/serve/README.md"
+  ],
+  "endpoints": [
+    {
+      "id": "instacart-reorder-rest",
+      "name": "Instacart Reorder REST API",
+      "type": "REST",
+      "visibility": "edge",
+      "status": "production",
+      "url": "http://sde-airflow-dev-alb-605754855.us-east-2.elb.amazonaws.com:8082",
+      "protocol": "HTTP/1.1",
+      "owner": "ml-platform-team",
+      "oncall": "ml-platform",
+      "model": "instacart-reorder",
+      "framework": "lightgbm",
+      "versions": [
+        "latest",
+        "manual__2026-12-20T02-57-31-081579-00-00"
+      ],
+      "artifact_prefix": "s3://sde-airflow-dev-ml-559540498216/models/instacart",
+      "feature_view": "user_product_reorder_features",
+      "consumers": [
+        "storefront checkout",
+        "notebooks",
+        "batch scoring"
+      ],
+      "depends_on": [
+        "instacart-reorder-worker-latest",
+        "instacart-reorder-worker-candidate"
+      ],
+      "auth": "ALB security group; no application auth",
+      "slo": {
+        "availability": "99.5%",
+        "p95_latency_ms": 300
+      },
+      "data_classification": "internal",
+      "links": {
+        "Health": "http://sde-airflow-dev-alb-605754855.us-east-2.elb.amazonaws.com:8082/health",
+        "Metadata": "http://sde-airflow-dev-alb-605754855.us-east-2.elb.amazonaws.com:8082/metadata",
+        "Routes": "http://sde-airflow-dev-alb-605754855.us-east-2.elb.amazonaws.com:8082/routes"
+      },
+      "docs": [
+        "containers/ml/serve/README.md",
+        "containers/ml/serve/schemas.py"
+      ],
+      "notes": "Public proxy. Routes to ml-worker :8001 and the optional candidate worker :8002 through ML_WORKER_URLS."
+    },
+    {
+      "id": "instacart-reorder-grpc",
+      "name": "Instacart Reorder gRPC API",
+      "type": "gRPC",
+      "visibility": "internal",
+      "status": "production",
+      "url": "sde-airflow-dev-ml-rpc-nlb-c3c82f0353496a09.elb.us-east-2.amazonaws.com:50051",
+      "protocol": "gRPC over TCP",
+      "owner": "ml-platform-team",
+      "oncall": "ml-platform",
+      "model": "instacart-reorder",
+      "framework": "lightgbm",
+      "versions": [
+        "latest"
+      ],
+      "artifact_prefix": "s3://sde-airflow-dev-ml-559540498216/models/instacart",
+      "feature_view": "user_product_reorder_features",
+      "consumers": [
+        "low-latency internal clients"
+      ],
+      "depends_on": [
+        "instacart-reorder-ray-serve"
+      ],
+      "auth": "VPC reachability only; no TLS on the NLB",
+      "slo": {
+        "availability": "99.5%",
+        "p95_latency_ms": 300
+      },
+      "data_classification": "internal",
+      "links": {},
+      "docs": [
+        "containers/inference_rpc/proto/inference.proto",
+        "containers/ray_serve/serve_app.py"
+      ],
+      "notes": "NLB :50051 to the Go gateway, then Ray Serve :8000. TCP pass-through with no TLS on the NLB."
+    },
+    {
+      "id": "instacart-reorder-ray-serve",
+      "name": "Reorder Ray Serve deployment",
+      "type": "Worker",
+      "visibility": "internal",
+      "status": "production",
+      "url": "http://127.0.0.1:8000",
+      "protocol": "HTTP/1.1",
+      "owner": "ml-platform-team",
+      "oncall": "ml-platform",
+      "model": "instacart-reorder",
+      "framework": "lightgbm",
+      "versions": [
+        "latest"
+      ],
+      "artifact_prefix": "s3://sde-airflow-dev-ml-559540498216/models/instacart",
+      "feature_view": "user_product_reorder_features",
+      "consumers": [
+        "instacart-reorder-grpc"
+      ],
+      "depends_on": [],
+      "auth": "task-local only",
+      "slo": {
+        "availability": "in-task",
+        "p95_latency_ms": null
+      },
+      "data_classification": "internal",
+      "links": {},
+      "docs": [
+        "containers/ray_serve/serve_app.py",
+        "terraform/rpc_serving.tf"
+      ],
+      "notes": "Ray Serve app co-located with the Go gRPC gateway. Not exposed by an ALB or NLB."
+    },
+    {
+      "id": "instacart-reorder-worker-latest",
+      "name": "Reorder worker (latest)",
+      "type": "Worker",
+      "visibility": "internal",
+      "status": "production",
+      "url": "http://127.0.0.1:8001",
+      "protocol": "HTTP/1.1",
+      "owner": "ml-platform-team",
+      "oncall": "ml-platform",
+      "model": "instacart-reorder",
+      "framework": "lightgbm",
+      "versions": [
+        "latest"
+      ],
+      "artifact_prefix": "s3://sde-airflow-dev-ml-559540498216/models/instacart",
+      "feature_view": "user_product_reorder_features",
+      "consumers": [
+        "instacart-reorder-rest"
+      ],
+      "depends_on": [],
+      "auth": "task-local only",
+      "slo": {
+        "availability": "in-task",
+        "p95_latency_ms": null
+      },
+      "data_classification": "internal",
+      "links": {
+        "Health": "http://127.0.0.1:8001/health",
+        "Metadata": "http://127.0.0.1:8001/metadata"
+      },
+      "docs": [
+        "containers/ml/serve/worker.py"
+      ],
+      "notes": "Internal container in the inference task. Not exposed by the ALB; the proxy is the only edge entry point."
+    },
+    {
+      "id": "instacart-reorder-worker-candidate",
+      "name": "Reorder worker (candidate)",
+      "type": "Worker",
+      "visibility": "internal",
+      "status": "canary",
+      "url": "http://127.0.0.1:8002",
+      "protocol": "HTTP/1.1",
+      "owner": "ml-platform-team",
+      "oncall": "ml-platform",
+      "model": "instacart-reorder",
+      "framework": "lightgbm",
+      "versions": [
+        "manual__2026-12-20T02-57-31-081579-00-00"
+      ],
+      "artifact_prefix": "s3://sde-airflow-dev-ml-559540498216/models/instacart",
+      "feature_view": "user_product_reorder_features",
+      "consumers": [
+        "instacart-reorder-rest"
+      ],
+      "depends_on": [],
+      "auth": "task-local only",
+      "slo": {
+        "availability": "in-task",
+        "p95_latency_ms": null
+      },
+      "data_classification": "internal",
+      "links": {
+        "Health": "http://127.0.0.1:8002/health",
+        "Metadata": "http://127.0.0.1:8002/metadata"
+      },
+      "docs": [
+        "containers/ml/serve/README.md",
+        "terraform/ml_pipeline.tf"
+      ],
+      "notes": "Optional third container enabled by ml_candidate_model_version. Its current artifacts are identical to latest."
+    },
+    {
+      "id": "instacart-batch-scoring",
+      "name": "Instacart batch scoring",
+      "type": "Batch",
+      "visibility": "internal",
+      "status": "production",
+      "url": "airflow://instacart_batch_scoring",
+      "protocol": "Airflow DAG",
+      "owner": "ml-platform-team",
+      "oncall": "ml-platform",
+      "model": "instacart-reorder",
+      "framework": "lightgbm",
+      "versions": [
+        "latest"
+      ],
+      "artifact_prefix": "s3://sde-airflow-dev-ml-559540498216/models/instacart",
+      "feature_view": "user_product_reorder_features",
+      "consumers": [
+        "ml_analytics.model_predictions"
+      ],
+      "depends_on": [],
+      "auth": "Airflow RBAC",
+      "slo": {
+        "availability": "best effort",
+        "p95_latency_ms": null
+      },
+      "data_classification": "internal",
+      "links": {},
+      "docs": [
+        "dags/instacart_batch_scoring.py",
+        "containers/ml/batch_score.py"
+      ],
+      "notes": "Scores a feature split with latest and writes ml_analytics.model_predictions. Reports land under models/instacart/batch_scoring/<run_id>.json."
+    },
+    {
+      "id": "feast-feature-catalog",
+      "name": "Feast feature catalog",
+      "type": "Dashboard",
+      "visibility": "internal",
+      "status": "production",
+      "url": "http://sde-airflow-dev-alb-605754855.us-east-2.elb.amazonaws.com:8083",
+      "protocol": "HTTP/1.1",
+      "owner": "ml-platform-team",
+      "oncall": "ml-platform",
+      "model": "feast-registry",
+      "framework": "feast",
+      "versions": [],
+      "artifact_prefix": "s3://sde-airflow-dev-ml-559540498216/feast/registry.db",
+      "feature_view": "user_product_reorder_features",
+      "consumers": [
+        "ml-platform",
+        "data-science"
+      ],
+      "depends_on": [],
+      "auth": "ALB security group; read-only",
+      "slo": {
+        "availability": "best effort",
+        "p95_latency_ms": null
+      },
+      "data_classification": "internal",
+      "links": {
+        "Catalog": "http://sde-airflow-dev-alb-605754855.us-east-2.elb.amazonaws.com:8083/",
+        "Health": "http://sde-airflow-dev-alb-605754855.us-east-2.elb.amazonaws.com:8083/health"
+      },
+      "docs": [
+        "docs/feast-dashboard.md",
+        "containers/feast/dashboard.py"
+      ],
+      "notes": "Read-only catalog of the applied Feast registry. It never writes to the online store."
+    }
+  ]
+}
