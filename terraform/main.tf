@@ -11,6 +11,10 @@ terraform {
     datadog = {
       source = "DataDog/datadog"
     }
+    grafana = {
+      source  = "grafana/grafana"
+      version = "~> 5.0"
+    }
     github = {
       source  = "integrations/github"
       version = "~> 6.0"
@@ -374,6 +378,7 @@ resource "aws_instance" "sde_ec2" {
 
   user_data = <<EOF
 #!/bin/bash
+set -euo pipefail
 
 echo "-------------------------START SETUP---------------------------"
 sudo apt-get -y update
@@ -412,9 +417,17 @@ cd /home/ubuntu && git clone ${var.repo_url}
 
 echo 'CD to data_engineering_project directory'
 cd data_engineering_project
+chown -R ubuntu:ubuntu /home/ubuntu/data_engineering_project
 
-echo 'Create .env from the template (real secrets are injected separately)'
-cp -n .env.example .env
+# Compose requires .env to exist. Secrets are injected separately; this only
+# supplies the non-secret defaults so bootstrap cannot fail on a missing file.
+if [ ! -f .env ]; then
+  echo 'Create minimal .env (real secrets are injected separately)'
+  {
+    echo "AIRFLOW_UID=50000"
+    echo "AIRFLOW__API__BASE_URL=https://${var.domain_name != "" ? var.domain_name : aws_lb.airflow.dns_name}"
+  } > .env
+fi
 
 echo 'Start containers & Run db migrations'
 make up
