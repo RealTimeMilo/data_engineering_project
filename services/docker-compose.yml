@@ -56,6 +56,21 @@ services:
       - storefront
     restart: unless-stopped
 
+  endpoint-catalog:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: instacart-read-services:latest
+    container_name: instacart-endpoint-catalog
+    environment:
+      SERVICE_MODULE: endpoint_catalog.main:app
+      PORT: "8003"
+      CATALOG_PATH: /srv/endpoint_catalog/catalog.json
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    ports:
+      - "${ENDPOINT_CATALOG_PORT:-8003}:8003"
+    restart: unless-stopped
+
 networks:
   storefront:
     name: ${SERVICES_NETWORK:-app_default}
