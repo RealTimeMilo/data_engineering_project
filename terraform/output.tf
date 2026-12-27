@@ -151,8 +151,18 @@ output "ml_subnets" {
 }
 
 output "ml_inference_url" {
-  description = "Instacart reorder-model inference API base URL"
+  description = "Instacart reorder-model inference API base URL (HTTP listener on the shared ALB)"
   value       = "http://${aws_lb.airflow.dns_name}:${var.ml_inference_port}"
+}
+
+output "ml_inference_https_url" {
+  description = "Instacart reorder-model inference API base URL over HTTPS (requires DNS for ml_api_domain_name pointing at the ALB)"
+  value       = local.ml_api_tls_enabled ? "https://${var.ml_api_domain_name}" : null
+}
+
+output "ml_inference_dns_target" {
+  description = "ALB DNS name that the ml_api_domain_name CNAME should target"
+  value       = local.ml_api_tls_enabled ? aws_lb.airflow.dns_name : null
 }
 
 # ---------------------------------------------------------------------------
@@ -206,14 +216,37 @@ output "feast_offline_path" {
   value       = local.feast_offline_path
 }
 
-output "feast_dashboard_url" {
-  description = "Feast feature catalog dashboard (registry-backed, read-only)"
-  value       = "http://${aws_lb.airflow.dns_name}:${var.feast_dashboard_port}"
-}
-
 output "feast_registry_s3_uri" {
   description = "S3 object the materialize task publishes the Feast registry to"
   value       = "s3://${aws_s3_bucket.ml.bucket}/feast/registry.db"
+}
+
+output "grafana_cloud_dashboard_url" {
+  description = "Grafana Cloud ML Inference dashboard URL (null until grafana_cloud_url and grafana_cloud_token are configured)"
+  value       = nonsensitive(local.grafana_cloud_dashboard_enabled) ? "${trimsuffix(var.grafana_cloud_url, "/")}/d/ml-inference/ml-inference-serving" : null
+}
+
+output "grafana_cloud_otlp_headers_parameter" {
+  description = "SSM SecureString parameter name for OTEL_EXPORTER_OTLP_HEADERS when Grafana Cloud metrics are configured"
+  value       = var.ml_metrics_otlp_endpoint != "" ? "/${var.project_name}/${var.environment}/grafana-cloud/otlp-headers" : null
+}
+
+# ---------------------------------------------------------------------------
+# Platform notifications (Go Lambda + SES + SNS)
+# ---------------------------------------------------------------------------
+output "notifications_ecr_repository_url" {
+  description = "ECR repository URL for the notification Lambda image"
+  value       = aws_ecr_repository.notifications.repository_url
+}
+
+output "notifications_topic_arn" {
+  description = "SNS topic for CloudWatch alarms and Airflow callbacks"
+  value       = aws_sns_topic.notifications.arn
+}
+
+output "notifications_lambda_name" {
+  description = "Notification Lambda function name"
+  value       = aws_lambda_function.notifications.function_name
 }
 
 # ---------------------------------------------------------------------------
