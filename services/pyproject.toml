@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "instacart-read-services"
 version = "1.0.0"
-description = "Read-only order-history and user-profile services over the Instacart data model"
+description = "Read-only order-history, product-catalog, RFM and tenure services over the Instacart data model"
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115,<1.0",
@@ -23,11 +23,11 @@ dev = [
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["shared*", "order_history_service*", "user_profile_service*", "endpoint_catalog*"]
+include = ["shared*", "order_history_service*", "product_catalog_service*", "rfm_service*", "tenure_service*"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
-testpaths = ["tests", "endpoint_catalog/tests"]
+testpaths = ["tests"]
 filterwarnings = [
     "ignore::DeprecationWarning",
 ]
