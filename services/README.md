@@ -1,19 +1,22 @@
 # Instacart read-model services
 
-Two small, read-only FastAPI services that expose the transaction and customer
-facts the reorder model is trained on:
+Three small FastAPI services: two read models over the transaction and customer
+facts the reorder model is trained on, plus a static ML inference endpoint
+catalog:
 
 | Service | Port | Purpose |
 | --- | --- | --- |
 | `order-history-service` | `8001` | Orders, basket contents, per-product purchase history |
 | `user-profile-service` | `8002` | Derived profile (tenure, frequency) and lifecycle segments |
+| `endpoint-catalog` | `8003` | Internal page and JSON API listing ML inference endpoints, owners, models and versions |
 
-They live outside `app/` on purpose: the storefront API keeps owning writes and
-GraphQL, while these services serve *reads* for internal consumers (analytics,
-CRM, marketing tooling, the recommendation path).
+The read models live outside `app/` on purpose: the storefront API keeps owning
+writes and GraphQL, while these services serve *reads* for internal consumers
+(analytics, CRM, marketing tooling, the recommendation path).
 
-Both are stateless, connect to the same PostgreSQL database as the storefront,
-and open their pool with `default_transaction_read_only=on`.
+Both read models are stateless, connect to the same PostgreSQL database as the
+storefront, and open their pool with `default_transaction_read_only=on`. The
+endpoint catalog has no database dependency.
 
 ## Data sources
 
@@ -233,6 +236,33 @@ cd services && docker compose up -d --build
 
 OpenAPI docs: <http://localhost:8001/docs> and <http://localhost:8002/docs>.
 
+## ML inference endpoint catalog
+
+`endpoint_catalog/` serves a small internal page at
+<http://127.0.0.1:8003/> over the checked-in `catalog.json`. It lists each ML
+inference surface (REST proxy, gRPC gateway, Ray Serve, workers, batch scoring,
+Feast catalog) with its owner, on-call, model and versions, artifact prefix,
+feature view, consumers, SLO and health links.
+
+```bash
+make catalog-run            # python -m uvicorn on :8003, no Postgres needed
+make catalog-test
+curl http://127.0.0.1:8003/api/endpoints
+curl 'http://127.0.0.1:8003/api/endpoints?type=REST'
+```
+
+`GET /health` validates the catalog (required fields, unique IDs) and returns
+`503` with a `problems` list when an edit is malformed. Update `catalog.json` in
+the same pull request as the endpoint change. Full field reference:
+[`endpoint_catalog/README.md`](endpoint_catalog/README.md).
+
+Docker runs it as a separate `endpoint-catalog` container; unlike the read
+models it does not need the storefront network:
+
+```bash
+make catalog-docker
+```
+
 ## Tests
 
 ```bash
@@ -240,10 +270,10 @@ cd services && PYTHONPATH=. ../app/.venv/bin/python -m pytest -q
 # or: make services-test
 ```
 
-The suite creates a dedicated `instacart_services_test` database, applies
-`app/db/init.sql`, and seeds a deterministic fixture covering historical-only,
-live-only, hybrid and events-only users. Override the target with
-`TEST_SERVICES_DB`.
+The read-model suite creates a dedicated `instacart_services_test` database,
+applies `app/db/init.sql`, and seeds a deterministic fixture covering
+historical-only, live-only, hybrid and events-only users. Override the target
+with `TEST_SERVICES_DB`. The catalog tests do not need PostgreSQL.
 
 ## Errors
 
