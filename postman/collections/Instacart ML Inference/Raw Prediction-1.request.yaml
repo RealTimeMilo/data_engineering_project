@@ -1,0 +1,32 @@
+$kind: http-request
+name: Raw Prediction
+description: ""
+url: "{{base_url}}/v1/predict"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "instances": [
+        {
+          "times_bought": 3,
+          "reorder_rate": 0.66,
+          "avg_add_to_cart": 5,
+          "min_add_to_cart": 2,
+          "max_add_to_cart": 9,
+          "user_total_orders": 12,
+          "user_avg_days_between_orders": 7.5,
+          "user_reorder_rate": 0.6,
+          "times_bought_per_order": 0.25,
+          "days_since_last_purchase": 2,
+          "product_reorder_rate": 0.7,
+          "product_order_count": 500,
+          "product_avg_add_to_cart": 6,
+          "department_id": 4,
+          "aisle_id": 31
+        }
+      ]
+    }
+order: 6000
