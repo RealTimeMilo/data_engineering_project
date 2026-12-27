@@ -1,0 +1,34 @@
+Daily ML platform digest
+Generated: {{ .GeneratedAt }}
+Status: {{ .Status }}
+
+{{ if .Breaches }}Breaches:
+{{ range .Breaches }}  - {{ . }}
+{{ end }}{{ else }}No threshold breaches reported.
+{{ end }}
+{{ if .Warnings }}Warnings:
+{{ range .Warnings }}  - {{ . }}
+{{ end }}{{ end }}
+== Deployed model ==
+{{ if .Manifest }}{{ .Manifest.Job }} - run {{ .Manifest.RunID }} ({{ .Manifest.Framework }})
+{{ range $key, $value := .Manifest.Metrics }}  {{ $key }}: {{ $value }}
+{{ end }}{{ else }}No model manifest found ({{ .ManifestKey }}).
+{{ end }}
+== Data quality ==
+{{ if .Quality }}run {{ .Quality.RunID }}
+{{ range $split, $stats := .Quality.Splits }}  {{ $split }}: rows={{ $stats.Rows }} positive_rate={{ fmtPct $stats.PositiveRate 2 }} max_null_fraction={{ fmtFloat $stats.MaxNullFraction 4 }}
+{{ end }}  max_psi={{ fmtFloat .Quality.Drift.MaxPSI 4 }}
+  drifted features: {{ if .Quality.Drift.FeaturesOverThreshold }}{{ range $i, $feature := .Quality.Drift.FeaturesOverThreshold }}{{ if $i }}, {{ end }}{{ $feature }}{{ end }}{{ else }}none{{ end }}
+{{ else }}No data-quality report found ({{ .QualityKey }}).
+{{ end }}
+== Model monitor ==
+{{ if .Monitoring }}run {{ .Monitoring.RunID }}
+  age_hours={{ fmtFloat .Monitoring.AgeHours 1 }} (max {{ fmtFloat .Monitoring.MaxAgeHours 1 }})
+  roc_auc={{ metric .Monitoring.Metrics "roc_auc" }} pr_auc={{ metric .Monitoring.Metrics "pr_auc" }} accuracy={{ metric .Monitoring.Metrics "accuracy" }} log_loss={{ metric .Monitoring.Metrics "log_loss" }}
+{{ else }}No model-monitor report found ({{ .MonitoringKey }}).
+{{ end }}
+== Batch scoring ==
+{{ if .Batch }}run {{ .Batch.RunID }} split={{ .Batch.Split }} rows_scored={{ .Batch.RowsScored }}
+  avg_probability={{ metric .Batch.Metrics "avg_probability" }} positive_rate={{ metric .Batch.Metrics "positive_rate" }}
+{{ else }}No batch-scoring report found ({{ .BatchKey }}).
+{{ end }}
