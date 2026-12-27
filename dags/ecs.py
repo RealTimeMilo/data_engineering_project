@@ -95,7 +95,7 @@ with DAG(
     dag_id="preprocessing_ecs_pipeline",
     description="ECS Fargate preprocessing pipeline – extract, clean, transform, load",
     default_args=default_args,
-    schedule_interval="@daily",
+    schedule="@daily",
     start_date=datetime(2024, 1, 1),
     catchup=False,
     tags=["preprocessing", "ecs", "etl"],
