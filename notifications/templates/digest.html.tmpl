@@ -1,99 +1,157 @@
 <!doctype html>
-<html>
-  <body style="margin:0; padding:24px; background:#f3f4f6; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color:#111827;">
-    <div style="max-width:760px; margin:0 auto; background:#ffffff; border-radius:8px; padding:24px;">
-      <h2 style="margin:0 0 4px 0; font-size:20px;">Daily ML platform digest</h2>
-      <p style="margin:0 0 16px 0; color:#6b7280; font-size:13px;">Generated {{ .GeneratedAt }}</p>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Daily ML platform digest</title>
+  </head>
+  <body style="margin:0; padding:0; background-color:#f4f6fb; color:#101828; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#f4f6fb; background-image:radial-gradient(#d8deea 1px, transparent 1px); background-size:24px 24px;">
+      <tr>
+        <td align="center" style="padding:40px 16px;">
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:760px; background:#ffffff; border:1px solid #e4e8f0; border-radius:16px; overflow:hidden; box-shadow:0 12px 36px rgba(16,24,40,0.08);">
+            <tr>
+              <td style="padding:28px 32px 0 32px;">
+                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+                  <tr>
+                    <td style="vertical-align:middle;">
+                      <span style="display:inline-block; width:40px; height:40px; line-height:40px; border-radius:10px; background:#2563eb; color:#ffffff; font-weight:700; font-size:15px; text-align:center; vertical-align:middle;">ML</span>
+                      <span style="display:inline-block; margin-left:10px; color:#475467; font-size:13px; font-weight:600; vertical-align:middle; letter-spacing:0.02em;">Platform notifications</span>
+                    </td>
+                    <td align="right" style="vertical-align:middle;">
+                      {{ if eq .Status "OK" }}
+                      <span style="display:inline-block; padding:6px 10px; border-radius:999px; background:#ecfdf3; border:1px solid #abefc6; color:#067647; font-size:12px; font-weight:700; letter-spacing:0.04em; text-transform:uppercase;">OK</span>
+                      {{ else }}
+                      <span style="display:inline-block; padding:6px 10px; border-radius:999px; background:#fef3f2; border:1px solid #fecdca; color:#b42318; font-size:12px; font-weight:700; letter-spacing:0.04em; text-transform:uppercase;">{{ .Status }}</span>
+                      {{ end }}
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:20px 32px 6px 32px;">
+                <h1 style="margin:0; color:#101828; font-size:26px; line-height:1.25; font-weight:700; letter-spacing:-0.02em;">Daily ML platform digest</h1>
+                <p style="margin:8px 0 0 0; color:#667085; font-size:13px;">Generated {{ .GeneratedAt }} UTC</p>
+              </td>
+            </tr>
 
-      <p style="font-size:14px; margin:0 0 16px 0;">
-        Status: <strong style="color:{{ if eq .Status "OK" }}#047857{{ else }}#b91c1c{{ end }};">{{ .Status }}</strong>
-      </p>
+            {{ if .Breaches }}
+            <tr>
+              <td style="padding:16px 32px 0 32px;">
+                <div style="border:1px solid #fecdca; background:#fef3f2; border-radius:12px; padding:16px;">
+                  <h2 style="margin:0 0 10px 0; color:#b42318; font-size:14px; letter-spacing:0.04em; text-transform:uppercase;">Breaches</h2>
+                  <ul style="margin:0; padding-left:18px; color:#7a271a; font-size:14px; line-height:1.6;">
+                    {{ range .Breaches }}<li>{{ . }}</li>{{ end }}
+                  </ul>
+                </div>
+              </td>
+            </tr>
+            {{ end }}
 
-      {{ if .Breaches }}
-      <div style="border:1px solid #fecaca; background:#fef2f2; border-radius:6px; padding:12px 16px; margin-bottom:16px;">
-        <h3 style="margin:0 0 8px 0; font-size:15px; color:#b91c1c;">Breaches</h3>
-        <ul style="margin:0; padding-left:18px; font-size:14px;">
-          {{ range .Breaches }}<li>{{ . }}</li>{{ end }}
-        </ul>
-      </div>
-      {{ end }}
+            {{ if .Warnings }}
+            <tr>
+              <td style="padding:16px 32px 0 32px;">
+                <div style="border:1px solid #fde68a; background:#fffbeb; border-radius:12px; padding:16px;">
+                  <h2 style="margin:0 0 10px 0; color:#92400e; font-size:14px; letter-spacing:0.04em; text-transform:uppercase;">Warnings</h2>
+                  <ul style="margin:0; padding-left:18px; color:#7a4b00; font-size:14px; line-height:1.6;">
+                    {{ range .Warnings }}<li>{{ . }}</li>{{ end }}
+                  </ul>
+                </div>
+              </td>
+            </tr>
+            {{ end }}
 
-      {{ if .Warnings }}
-      <div style="border:1px solid #fde68a; background:#fffbeb; border-radius:6px; padding:12px 16px; margin-bottom:16px;">
-        <h3 style="margin:0 0 8px 0; font-size:15px; color:#92400e;">Warnings</h3>
-        <ul style="margin:0; padding-left:18px; font-size:14px;">
-          {{ range .Warnings }}<li>{{ . }}</li>{{ end }}
-        </ul>
-      </div>
-      {{ end }}
+            <tr>
+              <td style="padding:20px 32px 0 32px;">
+                <h2 style="margin:0 0 10px 0; color:#101828; font-size:16px; border-bottom:1px solid #e4e8f0; padding-bottom:8px;">Deployed model</h2>
+                {{ if .Manifest }}
+                <p style="margin:0 0 8px 0; color:#344054; font-size:14px;">{{ .Manifest.Job }} &mdash; run <code style="background:#f2f4f7; border-radius:4px; padding:2px 5px; font-size:12px;">{{ .Manifest.RunID }}</code> ({{ .Manifest.Framework }})</p>
+                <table cellpadding="4" cellspacing="0" style="border-collapse:collapse; font-size:13px;">
+                  {{ range $key, $value := .Manifest.Metrics }}
+                  <tr><td style="color:#667085; padding-right:16px;">{{ $key }}</td><td style="color:#101828;">{{ $value }}</td></tr>
+                  {{ end }}
+                </table>
+                {{ else }}
+                <p style="margin:0; color:#98a2b3; font-size:14px;">No model manifest found.</p>
+                {{ end }}
+              </td>
+            </tr>
 
-      <h3 style="font-size:15px; margin:20px 0 8px 0; border-bottom:1px solid #e5e7eb; padding-bottom:4px;">Deployed model</h3>
-      {{ if .Manifest }}
-      <p style="font-size:14px; margin:0 0 8px 0;">{{ .Manifest.Job }} &mdash; run <code>{{ .Manifest.RunID }}</code> ({{ .Manifest.Framework }})</p>
-      <table cellpadding="4" cellspacing="0" style="border-collapse:collapse; font-size:13px;">
-        {{ range $key, $value := .Manifest.Metrics }}
-        <tr><td style="color:#6b7280; padding-right:12px;">{{ $key }}</td><td>{{ $value }}</td></tr>
-        {{ end }}
-      </table>
-      {{ else }}
-      <p style="font-size:14px; color:#6b7280;">No model manifest found.</p>
-      {{ end }}
+            <tr>
+              <td style="padding:20px 32px 0 32px;">
+                <h2 style="margin:0 0 10px 0; color:#101828; font-size:16px; border-bottom:1px solid #e4e8f0; padding-bottom:8px;">Data quality</h2>
+                {{ if .Quality }}
+                <p style="margin:0 0 8px 0; color:#667085; font-size:13px;">run <code style="background:#f2f4f7; border-radius:4px; padding:2px 5px; font-size:12px;">{{ .Quality.RunID }}</code></p>
+                <table cellpadding="6" cellspacing="0" style="border-collapse:collapse; font-size:13px; width:100%;">
+                  <tr style="color:#667085; text-align:left; font-size:11px; text-transform:uppercase; letter-spacing:0.04em;">
+                    <th style="border-bottom:1px solid #e4e8f0;">Split</th><th style="border-bottom:1px solid #e4e8f0;">Rows</th><th style="border-bottom:1px solid #e4e8f0;">Positive rate</th><th style="border-bottom:1px solid #e4e8f0;">Max null fraction</th>
+                  </tr>
+                  {{ range $split, $stats := .Quality.Splits }}
+                  <tr>
+                    <td style="border-bottom:1px solid #f2f4f7;">{{ $split }}</td>
+                    <td style="border-bottom:1px solid #f2f4f7;">{{ $stats.Rows }}</td>
+                    <td style="border-bottom:1px solid #f2f4f7;">{{ fmtPct $stats.PositiveRate 2 }}</td>
+                    <td style="border-bottom:1px solid #f2f4f7;">{{ fmtFloat $stats.MaxNullFraction 4 }}</td>
+                  </tr>
+                  {{ end }}
+                </table>
+                <p style="font-size:13px; margin:10px 0 0 0; color:#344054;">
+                  max PSI: <strong>{{ fmtFloat .Quality.Drift.MaxPSI 4 }}</strong>
+                  &nbsp;&middot;&nbsp; drifted features:
+                  {{ if .Quality.Drift.FeaturesOverThreshold }}{{ range $i, $feature := .Quality.Drift.FeaturesOverThreshold }}{{ if $i }}, {{ end }}{{ $feature }}{{ end }}{{ else }}none{{ end }}
+                </p>
+                {{ else }}
+                <p style="margin:0; color:#98a2b3; font-size:14px;">No data-quality report found.</p>
+                {{ end }}
+              </td>
+            </tr>
 
-      <h3 style="font-size:15px; margin:20px 0 8px 0; border-bottom:1px solid #e5e7eb; padding-bottom:4px;">Data quality</h3>
-      {{ if .Quality }}
-      <p style="font-size:13px; color:#6b7280; margin:0 0 8px 0;">run <code>{{ .Quality.RunID }}</code></p>
-      <table cellpadding="4" cellspacing="0" style="border-collapse:collapse; font-size:13px; width:100%;">
-        <tr style="color:#6b7280; text-align:left;">
-          <th style="padding-right:12px;">Split</th><th style="padding-right:12px;">Rows</th><th style="padding-right:12px;">Positive rate</th><th>Max null fraction</th>
-        </tr>
-        {{ range $split, $stats := .Quality.Splits }}
-        <tr>
-          <td style="padding-right:12px;">{{ $split }}</td>
-          <td style="padding-right:12px;">{{ $stats.Rows }}</td>
-          <td style="padding-right:12px;">{{ fmtPct $stats.PositiveRate 2 }}</td>
-          <td>{{ fmtFloat $stats.MaxNullFraction 4 }}</td>
-        </tr>
-        {{ end }}
-      </table>
-      <p style="font-size:13px; margin:8px 0 0 0;">
-        max PSI: <strong>{{ fmtFloat .Quality.Drift.MaxPSI 4 }}</strong>
-        &nbsp;&middot;&nbsp; drifted features:
-        {{ if .Quality.Drift.FeaturesOverThreshold }}{{ range $i, $feature := .Quality.Drift.FeaturesOverThreshold }}{{ if $i }}, {{ end }}{{ $feature }}{{ end }}{{ else }}none{{ end }}
-      </p>
-      {{ else }}
-      <p style="font-size:14px; color:#6b7280;">No data-quality report found.</p>
-      {{ end }}
+            <tr>
+              <td style="padding:20px 32px 0 32px;">
+                <h2 style="margin:0 0 10px 0; color:#101828; font-size:16px; border-bottom:1px solid #e4e8f0; padding-bottom:8px;">Model monitor</h2>
+                {{ if .Monitoring }}
+                <p style="margin:0 0 8px 0; color:#667085; font-size:13px;">run <code style="background:#f2f4f7; border-radius:4px; padding:2px 5px; font-size:12px;">{{ .Monitoring.RunID }}</code></p>
+                <p style="font-size:13px; margin:0 0 8px 0; color:#344054;">
+                  age: <strong>{{ fmtFloat .Monitoring.AgeHours 1 }}h</strong> (max {{ fmtFloat .Monitoring.MaxAgeHours 1 }}h)
+                </p>
+                <table cellpadding="4" cellspacing="0" style="border-collapse:collapse; font-size:13px;">
+                  <tr><td style="color:#667085; padding-right:16px;">roc_auc</td><td>{{ metric .Monitoring.Metrics "roc_auc" }}</td></tr>
+                  <tr><td style="color:#667085; padding-right:16px;">pr_auc</td><td>{{ metric .Monitoring.Metrics "pr_auc" }}</td></tr>
+                  <tr><td style="color:#667085; padding-right:16px;">accuracy</td><td>{{ metric .Monitoring.Metrics "accuracy" }}</td></tr>
+                  <tr><td style="color:#667085; padding-right:16px;">log_loss</td><td>{{ metric .Monitoring.Metrics "log_loss" }}</td></tr>
+                </table>
+                {{ else }}
+                <p style="margin:0; color:#98a2b3; font-size:14px;">No model-monitor report found.</p>
+                {{ end }}
+              </td>
+            </tr>
 
-      <h3 style="font-size:15px; margin:20px 0 8px 0; border-bottom:1px solid #e5e7eb; padding-bottom:4px;">Model monitor</h3>
-      {{ if .Monitoring }}
-      <p style="font-size:13px; color:#6b7280; margin:0 0 8px 0;">run <code>{{ .Monitoring.RunID }}</code></p>
-      <p style="font-size:13px; margin:0 0 8px 0;">
-        age: <strong>{{ fmtFloat .Monitoring.AgeHours 1 }}h</strong> (max {{ fmtFloat .Monitoring.MaxAgeHours 1 }}h)
-      </p>
-      <table cellpadding="4" cellspacing="0" style="border-collapse:collapse; font-size:13px;">
-        <tr><td style="color:#6b7280; padding-right:12px;">roc_auc</td><td>{{ metric .Monitoring.Metrics "roc_auc" }}</td></tr>
-        <tr><td style="color:#6b7280; padding-right:12px;">pr_auc</td><td>{{ metric .Monitoring.Metrics "pr_auc" }}</td></tr>
-        <tr><td style="color:#6b7280; padding-right:12px;">accuracy</td><td>{{ metric .Monitoring.Metrics "accuracy" }}</td></tr>
-        <tr><td style="color:#6b7280; padding-right:12px;">log_loss</td><td>{{ metric .Monitoring.Metrics "log_loss" }}</td></tr>
-      </table>
-      {{ else }}
-      <p style="font-size:14px; color:#6b7280;">No model-monitor report found.</p>
-      {{ end }}
+            <tr>
+              <td style="padding:20px 32px 24px 32px;">
+                <h2 style="margin:0 0 10px 0; color:#101828; font-size:16px; border-bottom:1px solid #e4e8f0; padding-bottom:8px;">Batch scoring</h2>
+                {{ if .Batch }}
+                <p style="font-size:13px; color:#667085; margin:0 0 8px 0;">
+                  run <code style="background:#f2f4f7; border-radius:4px; padding:2px 5px; font-size:12px;">{{ .Batch.RunID }}</code> &middot; split {{ .Batch.Split }} &middot; rows scored {{ .Batch.RowsScored }}
+                </p>
+                <p style="font-size:13px; margin:0; color:#344054;">
+                  avg probability: <strong>{{ metric .Batch.Metrics "avg_probability" }}</strong>
+                  &nbsp;&middot;&nbsp; positive rate: {{ metric .Batch.Metrics "positive_rate" }}
+                </p>
+                {{ else }}
+                <p style="margin:0; color:#98a2b3; font-size:14px;">No batch-scoring report found.</p>
+                {{ end }}
+              </td>
+            </tr>
 
-      <h3 style="font-size:15px; margin:20px 0 8px 0; border-bottom:1px solid #e5e7eb; padding-bottom:4px;">Batch scoring</h3>
-      {{ if .Batch }}
-      <p style="font-size:13px; color:#6b7280; margin:0 0 8px 0;">
-        run <code>{{ .Batch.RunID }}</code> &middot; split {{ .Batch.Split }} &middot; rows scored {{ .Batch.RowsScored }}
-      </p>
-      <p style="font-size:13px; margin:0;">
-        avg probability: <strong>{{ metric .Batch.Metrics "avg_probability" }}</strong>
-        &nbsp;&middot;&nbsp; positive rate: {{ metric .Batch.Metrics "positive_rate" }}
-      </p>
-      {{ else }}
-      <p style="font-size:14px; color:#6b7280;">No batch-scoring report found.</p>
-      {{ end }}
-
-      <p style="color:#9ca3af; font-size:12px; margin:24px 0 0 0;">Generated by the platform-notify Lambda.</p>
-    </div>
+            <tr>
+              <td style="padding:16px 32px; background:#f8fafc; border-top:1px solid #eef1f6; color:#98a2b3; font-size:12px;">
+                ML Platform notifications &bull; Generated by platform-notify
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
   </body>
 </html>

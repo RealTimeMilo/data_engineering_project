@@ -94,13 +94,20 @@ locals {
     { name = "FEAST_DB_PASSWORD", valueFrom = aws_ssm_parameter.feast_db_password.arn },
   ]
 
-  # Grafana Cloud OTLP auth header, only when metrics export is configured.
-  ml_metrics_secrets = local.grafana_cloud_metrics_enabled ? [
-    {
-      name      = "OTEL_EXPORTER_OTLP_HEADERS"
-      valueFrom = aws_ssm_parameter.ml_metrics_otlp_headers[0].arn
-    },
-  ] : []
+  # OTLP auth header for the configured metrics backend.
+  ml_metrics_secrets = (
+    local.grafana_cloud_metrics_enabled ? [
+      {
+        name      = "OTEL_EXPORTER_OTLP_HEADERS"
+        valueFrom = aws_ssm_parameter.ml_metrics_otlp_headers[0].arn
+      },
+      ] : local.datadog_ml_metrics_enabled ? [
+      {
+        name      = "OTEL_EXPORTER_OTLP_HEADERS"
+        valueFrom = aws_ssm_parameter.datadog_ml_inference_otlp_headers[0].arn
+      },
+    ] : []
+  )
 
   ml_common_environment = [
     { name = "AWS_REGION", value = var.aws_region },

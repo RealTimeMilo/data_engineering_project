@@ -31,6 +31,14 @@ terraform {
       source  = "hashicorp/time"
       version = "~> 0.9"
     }
+    cloudflare = {
+      source  = "cloudflare/cloudflare"
+      version = "~> 4.0"
+    }
+    snowflake = {
+      source  = "Snowflake-Labs/snowflake"
+      version = "~> 0.95"
+    }
   }
 
   required_version = ">= 1.2.0"
@@ -53,6 +61,18 @@ terraform {
 provider "aws" {
   region  = var.aws_region
   profile = "default"
+}
+
+provider "cloudflare" {
+  api_token = var.cloudflare_api_token != "" ? var.cloudflare_api_token : "unconfigured"
+}
+
+provider "snowflake" {
+  account     = var.snowflake_account != "" ? var.snowflake_account : "unconfigured"
+  user        = var.snowflake_user != "" ? var.snowflake_user : "unconfigured"
+  role        = var.snowflake_role != "" ? var.snowflake_role : null
+  warehouse   = var.snowflake_warehouse != "" ? var.snowflake_warehouse : null
+  private_key = local.snowflake_key != "" ? local.snowflake_key : null
 }
 
 # Create Launch Template Resource Block

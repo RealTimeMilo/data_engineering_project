@@ -598,6 +598,7 @@ func (h *Handler) handleDigest(ctx context.Context) error {
 
 type EventData struct {
 	Title       string
+	Status      string
 	GeneratedAt string
 	Fields      map[string]string
 }
@@ -605,6 +606,7 @@ type EventData struct {
 func (h *Handler) renderEvent(title string, fields map[string]string) (string, string, error) {
 	data := EventData{
 		Title:       title,
+		Status:      strings.ToLower(strings.TrimSpace(fields["State"])),
 		GeneratedAt: h.now().UTC().Format(time.RFC3339),
 		Fields:      fields,
 	}

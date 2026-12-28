@@ -169,3 +169,6 @@ app/
 postman/
 .postman/
 services/
+terraform/terraform.tfvars
+terraform/terraform.tfvars.json
+terraform/terraform.tfstate
