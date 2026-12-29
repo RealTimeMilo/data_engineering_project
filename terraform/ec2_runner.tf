@@ -24,13 +24,33 @@ resource "aws_iam_role" "ec2_ecs_runner" {
   tags = local.ml_tags
 }
 
+locals {
+  ec2_runner_datadog_statements = local.datadog_agent_enabled ? [
+    {
+      Sid    = "ReadDatadogAgentApiKey"
+      Effect = "Allow"
+      Action = [
+        "ssm:GetParameter",
+        "ssm:GetParameters",
+      ]
+      Resource = [aws_ssm_parameter.datadog_agent_api_key[0].arn]
+    },
+    {
+      Sid      = "DecryptDatadogAgentApiKey"
+      Effect   = "Allow"
+      Action   = ["kms:Decrypt"]
+      Resource = ["*"]
+    },
+  ] : []
+}
+
 resource "aws_iam_role_policy" "ec2_ecs_runner" {
   name = "ecs-run-ml-tasks"
   role = aws_iam_role.ec2_ecs_runner.id
 
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
+    Statement = concat([
       {
         Effect = "Allow"
         Action = [
@@ -83,7 +103,7 @@ resource "aws_iam_role_policy" "ec2_ecs_runner" {
           "arn:aws:logs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:log-group:/${var.project_name}/${var.environment}/ecs-airflow/ml/*",
         ]
       },
-    ]
+    ], local.ec2_runner_datadog_statements)
   })
 }
 

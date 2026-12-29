@@ -236,6 +236,11 @@ output "grafana_cloud_otlp_headers_parameter" {
   value       = var.ml_metrics_otlp_endpoint != "" ? "/${var.project_name}/${var.environment}/grafana-cloud/otlp-headers" : null
 }
 
+output "datadog_agent_api_key_parameter_name" {
+  description = "SSM SecureString parameter name for the Datadog API key used by the ML inference sidecar and EC2 Airflow DogStatsD Agent"
+  value       = nonsensitive(local.datadog_agent_enabled) ? "/${var.project_name}/${var.environment}/datadog/ml-inference-api-key" : null
+}
+
 # ---------------------------------------------------------------------------
 # Platform notifications (Go Lambda + SES + SNS)
 # ---------------------------------------------------------------------------

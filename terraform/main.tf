@@ -388,7 +388,8 @@ resource "aws_instance" "sde_ec2" {
   monitoring = true
 
   depends_on = [
-    aws_lb_target_group.airflow
+    aws_lb_target_group.airflow,
+    aws_ssm_parameter.datadog_agent_api_key,
   ]
 
   tags = {
@@ -409,7 +410,7 @@ curl \
 gnupg \
 lsb-release
 
-sudo apt -y install unzip
+sudo apt -y install unzip awscli
 
 curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo gpg --dearmor -o /usr/share/keyrings/docker-archive-keyring.gpg
 
@@ -448,6 +449,23 @@ if [ ! -f .env ]; then
     echo "AIRFLOW__API__BASE_URL=https://${var.domain_name != "" ? var.domain_name : aws_lb.airflow.dns_name}"
   } > .env
 fi
+
+# Datadog Agent API key for Airflow DogStatsD metrics. The key lives in SSM
+# (created when datadog_ml_inference_api_key is set); skip when unavailable.
+if aws ssm get-parameter \
+    --region ${var.aws_region} \
+    --name "/${var.project_name}/${var.environment}/datadog/ml-inference-api-key" \
+    --with-decryption \
+    --query Parameter.Value \
+    --output text > /tmp/datadog_api_key 2>/dev/null; then
+  if ! grep -q '^DD_API_KEY=' .env; then
+    echo "DD_API_KEY=$(cat /tmp/datadog_api_key)" >> .env
+  fi
+  rm -f /tmp/datadog_api_key
+fi
+
+grep -q '^DD_SITE=' .env || echo "DD_SITE=${var.datadog_site}" >> .env
+grep -q '^ENVIRONMENT=' .env || echo "ENVIRONMENT=${var.environment}" >> .env
 
 echo 'Start containers & Run db migrations'
 make up

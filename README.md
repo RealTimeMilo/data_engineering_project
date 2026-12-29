@@ -83,6 +83,52 @@ in `WORKOS_ADMIN_EMAILS` are granted `Admin`.
 access and CI are unaffected.
 - To disable SSO, unset the `WORKOS_*` variables and restart; DB login returns.
 
+### Airflow metrics in Datadog (EC2 Airflow)
+
+The docker-compose Airflow stack ships metrics to Datadog over DogStatsD:
+
+- `docker-compose.yml` defines a `datadog-agent` service listening on UDP
+  `8125` with `DD_DOGSTATSD_NON_LOCAL_TRAFFIC=true` (APM and logs disabled; the
+  host port is bound to loopback only).
+- Every Airflow container (`api-server`, `scheduler`, `dag-processor`,
+  `triggerer`, `worker`) emits StatsD/DogStatsD metrics with the `airflow`
+  prefix and the Datadog client enabled, so metrics arrive as
+  `airflow.<metric>` with per-DAG/task tags (for example
+  `airflow.scheduler_heartbeat`, `airflow.ti_failures`,
+  `airflow.ti_successes`) plus `env:<environment>`, `service:airflow`, and
+  `orchestrator:airflow`.
+
+Set the Datadog API key in the EC2 Airflow `.env` (or local `.env`) before
+starting the stack:
+
+```shell
+DD_API_KEY=<your-datadog-api-key>
+# optional overrides
+DD_SITE=datadoghq.com
+ENVIRONMENT=dev
+DD_HOSTNAME=airflow-ec2
+# DD_DOGSTATSD_PORT=8125
+```
+
+For an existing EC2 instance, fetch the key stored by Terraform in SSM and
+append it to the instance `.env`, then deploy:
+
+```shell
+make ec2-airflow-datadog
+make ec2-airflow-deploy
+```
+
+Terraform creates the SSM parameter
+`/sde-airflow/dev/datadog/ml-inference-api-key` when
+`datadog_ml_inference_api_key` is set, and the EC2 instance role can read it.
+On a fresh EC2 bootstrap the instance user data writes the key, `DD_SITE`, and
+`ENVIRONMENT` into `.env` automatically; existing instances can use the
+`make ec2-airflow-datadog` target above.
+
+Query metrics in Datadog Metrics Explorer with `airflow.*`, for example
+`sum:airflow.scheduler_heartbeat{env:dev}` or
+`sum:airflow.ti_failures{env:dev} by {dag_id}`.
+
 ### Second Airflow instance on ECS (Fargate)
 
 In addition to the EC2 Airflow, `terraform/ecs_airflow.tf` provisions a second,

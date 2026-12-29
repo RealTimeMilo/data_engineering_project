@@ -120,6 +120,7 @@ ecs-jobs-ui:
 
 EC2_AWS_REGION ?= us-east-2
 EC2_REPO_DIR ?= data_engineering_project
+EC2_DATADOG_API_KEY_PARAM ?= /sde-airflow/dev/datadog/ml-inference-api-key
 
 # Pull latest main on the EC2 instance and rebuild + restart Airflow there.
 ec2-airflow-deploy:
@@ -134,6 +135,22 @@ ec2-airflow-restart:
 	ssh -o StrictHostKeyChecking=no -o IdentitiesOnly=yes -i private_key.pem ubuntu@$$(terraform -chdir=./terraform output -raw ec2_public_dns) \
 		'cd $(EC2_REPO_DIR) && sudo docker compose restart'
 	rm -f private_key.pem
+
+# Add/update DD_API_KEY, DD_SITE and ENVIRONMENT in the EC2 Airflow .env from
+# the Datadog key stored in SSM. Run `make ec2-airflow-deploy` afterwards to
+# rebuild and restart the stack so the datadog-agent ships Airflow metrics.
+ec2-airflow-datadog:
+	terraform -chdir=./terraform output -raw private_key > private_key.pem && chmod 600 private_key.pem
+	@set -e; trap 'rm -f private_key.pem' EXIT; \
+	KEY="$$(aws ssm get-parameter --region $(EC2_AWS_REGION) --name "$(EC2_DATADOG_API_KEY_PARAM)" --with-decryption --query Parameter.Value --output text)"; \
+	if [ -z "$$KEY" ]; then \
+		echo "Could not read $(EC2_DATADOG_API_KEY_PARAM) from SSM"; \
+		exit 1; \
+	fi; \
+	printf 'DD_API_KEY=%s\nDD_SITE=%s\nENVIRONMENT=%s\n' "$$KEY" "$${DD_SITE:-datadoghq.com}" "$${ENVIRONMENT:-dev}" | \
+		ssh -o StrictHostKeyChecking=no -o IdentitiesOnly=yes -i private_key.pem \
+			ubuntu@$$(terraform -chdir=./terraform output -raw ec2_public_dns) \
+			'cd $(EC2_REPO_DIR) && sudo tee -a .env >/dev/null'
 
 # Tail the EC2 Airflow api-server logs.
 ec2-airflow-logs:

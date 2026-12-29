@@ -43,6 +43,16 @@ x-airflow-common:
     # See https://airflow.apache.org/docs/apache-airflow/stable/administration-and-deployment/logging-monitoring/check-health.html#scheduler-health-check-server
     # yamllint enable rule:line-length
     AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: 'true'
+    # --- Datadog metrics (DogStatsD) -----------------------------------------
+    # Emit Airflow metrics to the datadog-agent service below. The Datadog
+    # client is used so per-DAG/task tags arrive as DogStatsD tags instead of
+    # being folded into the metric name.
+    AIRFLOW__METRICS__STATSD_ON: 'True'
+    AIRFLOW__METRICS__STATSD_HOST: ${AIRFLOW__METRICS__STATSD_HOST:-datadog-agent}
+    AIRFLOW__METRICS__STATSD_PORT: ${AIRFLOW__METRICS__STATSD_PORT:-8125}
+    AIRFLOW__METRICS__STATSD_PREFIX: ${AIRFLOW__METRICS__STATSD_PREFIX:-airflow}
+    AIRFLOW__METRICS__STATSD_DATADOG_ENABLED: 'True'
+    AIRFLOW__METRICS__STATSD_DATADOG_TAGS: env:${ENVIRONMENT:-dev},service:airflow,orchestrator:airflow
     # WARNING: Use _PIP_ADDITIONAL_REQUIREMENTS option ONLY for a quick checks
     # for other purpose (development, test and especially production usage) build/extend Airflow image.
     _PIP_ADDITIONAL_REQUIREMENTS: ${_PIP_ADDITIONAL_REQUIREMENTS:-}
@@ -69,6 +79,23 @@ x-airflow-common:
       condition: service_healthy
 
 services:
+  datadog-agent:
+    image: ${DATADOG_AGENT_IMAGE:-public.ecr.aws/datadog/agent:latest}
+    environment:
+      DD_API_KEY: ${DD_API_KEY:-}
+      DD_SITE: ${DD_SITE:-datadoghq.com}
+      DD_HOSTNAME: ${DD_HOSTNAME:-airflow-ec2}
+      DD_DOGSTATSD_NON_LOCAL_TRAFFIC: 'true'
+      DD_APM_ENABLED: 'false'
+      DD_LOGS_ENABLED: 'false'
+      DD_PROCESS_AGENT_ENABLED: 'false'
+      DD_TAGS: env:${ENVIRONMENT:-dev},service:airflow,orchestrator:airflow
+    ports:
+      # Only bind the DogStatsD UDP listener on loopback; Airflow containers
+      # reach it directly over the Compose network at datadog-agent:8125.
+      - "127.0.0.1:${DD_DOGSTATSD_PORT:-8125}:8125/udp"
+    restart: always
+
   postgres:
     image: postgres:16
     environment:
